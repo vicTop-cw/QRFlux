@@ -190,7 +190,7 @@ test "entry: emit_image pbm format" {
   let data = gen_random(10)
   let qr = @qr.encode_binary(data, @qr.ecc_medium(), 1)
   let mut ok = false
-  emit_image(qr, "pbm")
+  emit_image(qr, "pbm", "")
   ok = true
   assert_true(ok)
 }
@@ -200,7 +200,7 @@ test "entry: emit_image svg format" {
   let data = gen_random(10)
   let qr = @qr.encode_binary(data, @qr.ecc_medium(), 1)
   let mut ok = false
-  emit_image(qr, "svg")
+  emit_image(qr, "svg", "")
   ok = true
   assert_true(ok)
 }
@@ -211,7 +211,7 @@ test "entry: emit_image png format" {
   let data = gen_random(10)
   let qr = @qr.encode_binary(data, @qr.ecc_medium(), 1)
   let mut ok = false
-  emit_image(qr, "png")
+  emit_image(qr, "png", "")
   ok = true
   assert_true(ok)
 }
@@ -222,7 +222,7 @@ test "entry: emit_image unknown format" {
   let data = gen_random(10)
   let qr = @qr.encode_binary(data, @qr.ecc_medium(), 1)
   let mut ok = false
-  emit_image(qr, "unknown")
+  emit_image(qr, "unknown", "")
   ok = true
   assert_true(ok)
 }
@@ -391,7 +391,7 @@ test "entry: run_dynamic hex format" {
   // run_dynamic 输出 hex 格式的 frame bytes
   let data = gen_random(50)
   let mut ok = false
-  run_dynamic(data, "M", 50, "cli", "hex")
+  run_dynamic(data, "M", 50, "cli", "hex", "")
   ok = true
   assert_true(ok)
 }
@@ -401,7 +401,7 @@ test "entry: run_dynamic matrix format" {
   // 非 hex 格式输出 DYNAMIC_CASE 矩阵块
   let data = gen_random(30)
   let mut ok = false
-  run_dynamic(data, "L", 30, "test", "pbm")
+  run_dynamic(data, "L", 30, "test", "pbm", "")
   ok = true
   assert_true(ok)
 }
@@ -411,7 +411,7 @@ test "entry: run_dynamic zero frame_size clamped" {
   // frame_size < 1 被钳制为 1，不抛异常
   let data = gen_random(10)
   let mut ok = false
-  run_dynamic(data, "M", 0, "cli", "hex")
+  run_dynamic(data, "M", 0, "cli", "hex", "")
   ok = true
   assert_true(ok)
 }
@@ -421,7 +421,7 @@ test "entry: run_dynamic empty data" {
   // 空数据 → split_into_frames 返回空 → "no frames" 输出
   let data : FixedArray[Int32] = FixedArray::make(0, 0)
   let mut ok = false
-  run_dynamic(data, "M", 50, "cli", "hex")
+  run_dynamic(data, "M", 50, "cli", "hex", "")
   ok = true
   assert_true(ok)
 }

@@ -27,7 +27,7 @@ test "wb compare bits V1 Hello" {
   let mut right = size - 1
   let mut mismatches = 0
   while right >= 1 {
-    if right <= 6 {
+    if right == 6 {
       right = right - 1
     }
     for vert = 0; vert < size; vert = vert + 1 {

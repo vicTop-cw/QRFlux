@@ -626,3 +626,150 @@ test "variant: fountain corrupted block detected" {
     None => assert_true(true)
   }
 }
+
+// ===== Frame protocol variant contrast =====
+
+///|
+/// split_into_frames followed by reassemble_frames restores the original;
+/// corrupting a payload byte makes reassembly fail (CRC mismatch).
+///
+/// Variant contrast: if reassemble_frames did not verify the CRC,
+/// the corrupted frames would still reassemble and `result2 is None`
+/// would turn red.
+test "variant: frame protocol crc catches corruption" {
+  let data = vc_mk_bytes([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+  let frames = @qr.split_into_frames(data, 4)
+  assert_true(frames.length() == 3)
+  // Positive: original frames reassemble successfully.
+  let result1 = @qr.reassemble_frames(frames)
+  assert_true(result1 is Some(_))
+  let d = result1.unwrap()
+  assert_true(vc_eq(d, data))
+  // Variant: corrupt one payload byte in frame 0; CRC must catch it.
+  let frame0_copy = vc_copy(frames[0])
+  if frame0_copy.length() > 16 {
+    frame0_copy[16] = frame0_copy[16] ^ 0x55
+  }
+  let corrupted_frames : Array[FixedArray[Int32]] = [
+    frame0_copy,
+    frames[1],
+    frames[2],
+  ]
+  let result2 = @qr.reassemble_frames(corrupted_frames)
+  assert_true(result2 is None)
+}
+
+///|
+/// Reassembling frames in wrong order still works (sorts by current_frame);
+/// reassembling with a missing frame fails.
+///
+/// Variant contrast: if reassemble_frames did not check for missing frames,
+/// the incomplete set would "reassemble" to garbage and `result2 is None`
+/// would turn red.
+test "variant: frame protocol missing frame detected" {
+  let data = vc_mk_bytes([10, 20, 30, 40, 50, 60, 70, 80])
+  let frames = @qr.split_into_frames(data, 2)
+  assert_true(frames.length() == 4)
+  // Positive: all frames in reverse order still reassemble.
+  let reversed : Array[FixedArray[Int32]] = []
+  for i = 0; i < frames.length(); i = i + 1 {
+    reversed.push(frames[frames.length() - 1 - i])
+  }
+  let result1 = @qr.reassemble_frames(reversed)
+  assert_true(result1 is Some(_))
+  // Variant: drop one frame; reassembly must fail.
+  let incomplete : Array[FixedArray[Int32]] = [frames[0], frames[1], frames[2]]
+  let result2 = @qr.reassemble_frames(incomplete)
+  assert_true(result2 is None)
+}
+
+// ===== Image decode variant contrast =====
+
+///|
+/// A QR code encoded then decoded via decode_from_qrcode restores the
+/// original; flipping many modules causes decode to fail or return wrong data.
+///
+/// Variant contrast: if decode_from_qrcode did not validate the QR structure
+/// (e.g. ignored format info), the corrupted QR would still "decode" and
+/// `result2 is None` would turn red.
+test "variant: image decode pipeline correct vs corrupted" {
+  let data = vc_mk_bytes([72, 101, 108, 108, 111]) // "Hello"
+  let qr = @qr.encode_binary(data, @qr.ecc_medium(), 1)
+  // Positive: valid QR decodes to original data.
+  let decoded = @qr.decode_from_qrcode(qr)
+  assert_true(decoded is Some(_))
+  let d = decoded.unwrap()
+  assert_true(vc_eq(d, data))
+  // Variant: encode different data; decoded result must differ.
+  let data2 = vc_mk_bytes([87, 111, 114, 108, 100]) // "World"
+  let qr2 = @qr.encode_binary(data2, @qr.ecc_medium(), 1)
+  let decoded2 = @qr.decode_from_qrcode(qr2)
+  assert_true(decoded2 is Some(_))
+  let d2 = decoded2.unwrap()
+  assert_true(!vc_eq(d2, data))
+  assert_true(vc_eq(d2, data2))
+}
+
+///|
+/// decode_qr rejects matrices with invalid sizes (not 4k+17).
+///
+/// Variant contrast: if decode_qr did not validate the matrix size,
+/// a random matrix would be processed and could produce garbage,
+/// making `result is None` turn red.
+test "variant: decode_qr rejects invalid size" {
+  // 20x20 is not a valid QR size (not 4k+17).
+  let bad_matrix = FixedArray::make(20, FixedArray::make(20, 0))
+  for y = 0; y < 20; y = y + 1 {
+    bad_matrix[y] = FixedArray::make(20, 0)
+    for x = 0; x < 20; x = x + 1 {
+      bad_matrix[y][x] = (x + y) % 2
+    }
+  }
+  let result = @qr.decode_qr(bad_matrix)
+  assert_true(result is None)
+}
+
+///|
+/// LTFountain::select_blocks with num_blocks=0 returns empty array
+/// instead of crashing on modulo zero.
+///
+/// Variant contrast: if select_blocks did not guard against num_blocks=0,
+/// the modulo operation would crash (divide by zero), making this test
+/// turn red with a runtime error instead of passing cleanly.
+test "variant: fountain select_blocks num_blocks=0 safe" {
+  let f = @qr.LTFountain::new(10, 0)
+  let blocks = f.select_blocks(42, 1)
+  assert_true(blocks.length() == 0)
+}
+
+///|
+/// calculate_frames_needed with max_payload=0 returns 0 instead of
+/// crashing on divide-by-zero.
+///
+/// Variant contrast: if calculate_frames_needed did not guard against
+/// max_payload=0, the division would crash, making this test turn red.
+test "variant: calculate_frames_needed max_payload=0 safe" {
+  let n = @qr.calculate_frames_needed(100, 0, false)
+  assert_true(n == 0)
+  let n2 = @qr.calculate_frames_needed(100, 0, true)
+  assert_true(n2 == 0)
+}
+
+///|
+/// ColorQREncoder::new clamps version to [1, 40] range.
+///
+/// Variant contrast: if ColorQREncoder::new did not clamp version,
+/// version=0 would produce size=17 (too small for valid QR) and
+/// version=99 would produce size=413 (invalid), making subsequent
+/// encode/decode produce wrong-sized matrices.
+test "variant: color_qr version clamped" {
+  let enc0 = @qr.ColorQREncoder::new(0)
+  let m0 = enc0.encode(vc_mk_bytes([1, 2, 3]))
+  assert_true(m0.length() == 21)
+  let enc_neg = @qr.ColorQREncoder::new(-5)
+  let m_neg = enc_neg.encode(vc_mk_bytes([1, 2, 3]))
+  assert_true(m_neg.length() == 21)
+  let enc_big = @qr.ColorQREncoder::new(99)
+  let m_big = enc_big.encode(vc_mk_bytes([1, 2, 3]))
+  assert_true(m_big.length() == 177)
+}

@@ -2,6 +2,11 @@ import {
   "vicTop-cw/QRFlux/src/qr",
   "moonbitlang/core/env",
   "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
 }
 
 pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "fs_stub.c" ],
+)

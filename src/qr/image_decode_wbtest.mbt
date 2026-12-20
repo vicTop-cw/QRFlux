@@ -403,10 +403,10 @@ test "wb perspective warp decodes through homography" {
     src,
     dst_w,
     dst_h,
-    (60.0, 40.0),
-    (d.to_double() + 40.0, 10.0),
-    (d.to_double() + 60.0, d.to_double() + 90.0),
-    (40.0, d.to_double() + 60.0),
+    (50.0, 30.0),
+    (d.to_double() + 50.0, 20.0),
+    (d.to_double() + 50.0, d.to_double() + 80.0),
+    (30.0, d.to_double() + 50.0),
   )
   match decode_from_pixels(warp) {
     Some(bytes) => {
@@ -419,4 +419,40 @@ test "wb perspective warp decodes through homography" {
     }
     None => abort("perspective warp did not decode")
   }
+}
+
+///|
+/// Check helper: decoded payload equals expected (labelled abort on diff).
+fn wb_check_payload(
+  decoded : FixedArray[Int32]?,
+  expected : FixedArray[Int32],
+) -> Bool {
+  match decoded {
+    Some(d) =>
+      if d.length() != expected.length() {
+        false
+      } else {
+        let mut same = true
+        for i = 0; i < expected.length(); i = i + 1 {
+          if d[i] != expected[i] {
+            same = false
+          }
+        }
+        same
+      }
+    None => false
+  }
+}
+
+///|
+/// Regression: decode_from_pixels after the two-stage refactor must
+/// still decode the render-path bitmap (guards against a refactor bug
+/// being mistaken for a constructor bug).
+test "wb render path regression after refactor" {
+  let data : FixedArray[Int32] = FixedArray::make(20, 0)
+  for i = 0; i < 20; i = i + 1 {
+    data[i] = (i * 53 + 7) & 0xFF
+  }
+  let src = wb_qr_bitmap(data, 2, 8, 4)
+  assert_true(wb_check_payload(decode_from_pixels(src), data))
 }

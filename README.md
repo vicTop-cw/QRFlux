@@ -5,7 +5,7 @@
 [![Made with MoonBit](https://img.shields.io/badge/MoonBit-0.1.20261104-blue)](https://www.moonbitlang.com)
 [![Version](https://img.shields.io/badge/version-0.2.0-blue)](./CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1287%2F1287-brightgreen)](./src)
+[![Tests](https://img.shields.io/badge/tests-1353%2F1353-brightgreen)](./src)
 [![Cross-validation](https://img.shields.io/badge/zxing--cpp-165%2F165-brightgreen)](./scripts)
 
 **QRFlux** 用纯 MoonBit 实现了完整的二维码无损文件传输链路：**压缩选档 → 二进制分片 → 动态 QR 码流 → 扫码重组 → 无损还原验证**。零三方依赖——QR 编码器、GF(256) 域运算、Reed-Solomon ECC、LT 喷泉码全部自研。
@@ -14,7 +14,7 @@
 
 ## 当前状态
 
-48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1332/1332 测试全绿，165/165 交叉验证通过**（2026-11-15 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
+48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1353/1353 测试全绿，165/165 交叉验证通过**（2026-11-15 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
 
 ## 能力清单
 
@@ -24,6 +24,7 @@
 | 自研 QR 解码器（V1~V40 全版本全模式，矩阵入口） | ✅ |
 | **图像入口解码（截图/像素 → 矩阵，自研全链路）** | ✅ |
 | **自适应阈值（分块 Otsu，亮度不均/侧光）** | ✅ |
+| **反色极性重试（深底浅码截图）** | ✅ |
 | **动态码流忠实图像 E2E（帧 PNG → 解码 → 重组）** | ✅ |
 | **透视校正（斜拍，homography + alignment pattern）** | ✅ V2+ |
 | **PNG 文件解码（灰度/RGB/RGBA，自研 chunk + 反 filter）** | ✅ |
@@ -48,7 +49,7 @@
 ```
 
 - **输入**：灰度像素矩阵（调用方从截图 / 相机帧 / 图片文件提取像素）
-- **鲁棒性**：支持缩放、平移、灰度噪声、非纯黑白屏幕、任意 90° 倍数旋转
+- **鲁棒性**：支持缩放、平移、灰度噪声、非纯黑白屏幕、任意 90° 倍数旋转、反色极性（深底浅码二值化取反重试）
 - **透视校正**：三点仿射失败后，自动用右下 alignment pattern 锚定四点 homography 重采样（V2+ 有 alignment；V1 仅仿射）
 - **等价边界**：亮度极端不均场景需调用方预处理；V1 无 alignment pattern 故不覆盖强透视
 
@@ -66,6 +67,7 @@ moon run cmd/main -- --decode-image-b64 $b64
 
 ```sh
 python scripts/verify_image_pipeline.py    # 22/22 OK（含动态码流忠实图像 E2E）（PNG/BMP/GIF/TIFF/JPEG/WebP 多格式 + 扰动矩阵）
+python scripts/verify_png_files.py        # zxing-cpp 独立交叉验证仓库 PNG：13/13 OK + 变异图预期失败
 ```
 
 **前端解码**：`web/camera.html` 主路径走本地 `/api/decode-image`（server.js 用 `spawnSync`
@@ -85,11 +87,11 @@ fallback；外部图像库不再在主路径上。
 |---|---|---|
 | moon fmt --check | 通过 | `moon fmt --check` |
 | moon check | 0 errors, 0 warnings | `moon check` |
-| moon test --target js | **1338/1338** | `moon test --target js` |
+| moon test --target js | **1353/1353** | `moon test --target js` |
 | 交叉验证（zxing-cpp，V1~V40 全版本全纠错级全模式） | **165/165 OK** | `moon run cmd/main > batch.txt && python scripts/verify_qr.py batch.txt` |
 | WASM（release） | 56968 字节（≈56KB） | `moon build --target wasm --release` |
 
-### 测试覆盖分类（1338 个测试）
+### 测试覆盖分类（1353 个测试）
 
 | 类别 | 数量 | 覆盖内容 |
 |------|------|----------|
@@ -127,6 +129,15 @@ moon run cmd/main -- --decode-static --hex "hex_string"
 # 动态闭环
 moon run cmd/main -- --text "Long..." --encode-dynamic --frame-size 50 --format hex | tail -1
 moon run cmd/main -- --decode-dynamic --hex "hex1;hex2;..."
+
+# 图片落盘（--output 参数）
+moon run cmd/main -- --text "Hello" --format png --output qr.png    # PNG 文件
+moon run cmd/main -- --text "Hello" --format pbm --output qr.pbm    # PBM 文件
+moon run cmd/main -- --text "Hello" --format svg --output qr.svg    # SVG 文件
+
+# 动态码流批量落盘（--output 指定目录）
+moon run cmd/main -- --text "Long..." --encode-dynamic --format png --output ./frames/
+# 输出: ./frames/frame_001.png, ./frames/frame_002.png, ..., ./frames/manifest.json
 ```
 
 ## 网页演示

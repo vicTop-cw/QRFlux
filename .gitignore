@@ -8,3 +8,7 @@ target
 dynamic_batch.txt
 e2e_probe/
 .codeartsdoer/
+.fist-mbt/
+qrflux_test_*
+_tmp_*
+_dbg.txt

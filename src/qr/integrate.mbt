@@ -8,12 +8,10 @@ pub fn calculate_frames_needed(
   max_payload : Int32,
   compress : Bool,
 ) -> Int32 {
-  let effective_size = if compress {
-    // Estimate compression ratio (simplified)
-    data_size / 2
-  } else {
-    data_size
+  if max_payload <= 0 {
+    return 0
   }
+  let effective_size = if compress { data_size / 2 } else { data_size }
 
   (effective_size + max_payload - 1) / max_payload
 }

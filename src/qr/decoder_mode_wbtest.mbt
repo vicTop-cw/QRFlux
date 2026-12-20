@@ -390,3 +390,37 @@ test "decode mode: count exceeds data" {
     None => assert_true(true)
   }
 }
+
+// ==================== Bounds check tests ====================
+
+///|
+/// Alphanumeric single char with index >= 45 should return None.
+/// 6-bit value 45 (0b101101) is out of the 0-44 alphanumeric table range.
+test "decode mode: alphanumeric single char out of range" {
+  let bits : Array[Int32] = []
+  dmode_push_bits(bits, 2, 4) // mode = alphanumeric
+  dmode_push_bits(bits, 1, 9) // count = 1 (single char)
+  dmode_push_bits(bits, 45, 6) // index 45 — out of range
+  dmode_terminator(bits)
+  let cw = dmode_pack_bits(bits)
+  match decode_segments(cw, 1) {
+    Some(_) => assert_true(false)
+    None => assert_true(true)
+  }
+}
+
+///|
+/// Numeric single digit with value > 9 should return None.
+/// 4-bit value 10 (0b1010) is not a valid single digit.
+test "decode mode: numeric single digit out of range" {
+  let bits : Array[Int32] = []
+  dmode_push_bits(bits, 1, 4) // mode = numeric
+  dmode_push_bits(bits, 1, 10) // count = 1 (single digit)
+  dmode_push_bits(bits, 10, 4) // digit 10 — out of range (only 0-9 valid)
+  dmode_terminator(bits)
+  let cw = dmode_pack_bits(bits)
+  match decode_segments(cw, 1) {
+    Some(_) => assert_true(false)
+    None => assert_true(true)
+  }
+}

@@ -29,6 +29,18 @@ fn emit_matrix(qr : @qr.QrCode) -> Unit {
 }
 
 ///|
+/// Format frame number as 3-digit zero-padded string (001, 002, ...).
+fn frame_num_str(n : Int32) -> String {
+  if n < 10 {
+    "00" + n.to_string()
+  } else if n < 100 {
+    "0" + n.to_string()
+  } else {
+    n.to_string()
+  }
+}
+
+///|
 /// Convert a nibble (0~15) to a hex character.
 fn hex_digit(d : Int32) -> String {
   match d {
@@ -69,6 +81,12 @@ fn parse_int(s : String) -> Int32? {
   for i = 0; i < chars.length(); i = i + 1 {
     let c = chars[i].to_int()
     if c < 0x30 || c > 0x39 {
+      return None
+    }
+    if result > 214748364 {
+      return None
+    }
+    if result == 214748364 && c - 0x30 > 7 {
       return None
     }
     result = result * 10 + (c - 0x30)
@@ -312,7 +330,7 @@ fn hex_val(c : Int32) -> Int32 {
 fn hex_to_bytes(hex : String) -> FixedArray[Int32]? {
   let chars = hex.to_array()
   let n = chars.length()
-  if n == 0 || n % 2 != 0 {
+  if n == 0 || n % 2 != 0 || n > 2097152 {
     return None
   }
   let data = FixedArray::make(n / 2, 0)
@@ -418,12 +436,8 @@ fn run_decode_dynamic(hex : String) -> Unit {
   let mut i = 0
   while i <= chars.length() {
     if i == chars.length() || chars[i].to_int() == 0x3b {
-      // ';'
       if i > start {
-        let mut segment = ""
-        for j = start; j < i; j = j + 1 {
-          segment = segment + chars[j].to_string()
-        }
+        let segment = hex[start:i].to_owned()
         match hex_to_bytes(segment) {
           Some(bytes) => frames.push(bytes)
           None => {
@@ -468,9 +482,55 @@ fn run_decode_dynamic(hex : String) -> Unit {
 }
 
 ///|
-/// Emit QR image in the requested format to stdout.
-/// pbm/svg: text output directly. png: base64-encoded binary to stdout.
-fn emit_image(qr : @qr.QrCode, format : String) -> Unit {
+/// Convert FixedArray[Int32] (0~255) to Bytes for file writing.
+fn png_to_bytes(data : FixedArray[Int32]) -> Bytes {
+  let b64 = base64_encode(data)
+  @base64.decode(b64) catch {
+    _ => Bytes::make(0, 0)
+  }
+}
+
+///|
+/// Encode a QR code to file-ready Bytes based on image format.
+fn encode_qr_image_bytes(qr : @qr.QrCode, format : String) -> Bytes {
+  match format {
+    "pbm" => @utf8.encode(@qr.to_pbm(qr, 4))
+    "svg" => @utf8.encode(@qr.to_svg(qr, 10, 4))
+    "png" => png_to_bytes(@qr.to_png(qr, 10, 4))
+    _ => Bytes::make(0, 0)
+  }
+}
+
+///|
+/// Write content to file and print success/error message.
+fn write_file_and_report(path : String, content : Bytes) -> Unit {
+  let code = write_file_impl(path, content)
+  if code != 0 {
+    println(
+      "Error: failed to write file '" +
+      path +
+      "' (code=" +
+      code.to_string() +
+      ")",
+    )
+  } else {
+    println("# written: " + path)
+  }
+}
+
+///|
+/// Emit QR image in the requested format to stdout or file.
+/// pbm/svg: text output. png: binary.
+/// If output_path is non-empty, write to file; otherwise stdout.
+fn emit_image(qr : @qr.QrCode, format : String, output_path : String) -> Unit {
+  if output_path != "" {
+    match format {
+      "pbm" | "svg" | "png" =>
+        write_file_and_report(output_path, encode_qr_image_bytes(qr, format))
+      _ => println("Error: unknown format '" + format + "', use pbm/svg/png")
+    }
+    return
+  }
   match format {
     "pbm" => println(@qr.to_pbm(qr, 4))
     "svg" => println(@qr.to_svg(qr, 10, 4))
@@ -496,7 +556,7 @@ fn print_usage() -> Unit {
   println("      --ecl <L|M|Q|H>      error correction level (default M)")
   println("      --format <pbm|svg|png|hex>  output format (default pbm)")
   println(
-    "      --output <file>      output file (not supported, writes to stdout)",
+    "      --output <file|dir>  output file path (single QR) or directory (dynamic stream)",
   )
   println(
     "      --encode-static      use static pipeline (compress + package header)",
@@ -584,6 +644,7 @@ fn run_dynamic(
   frame_size : Int32,
   label : String,
   format : String,
+  output_path : String,
 ) -> Unit {
   // Guard: frame_size must be positive; clamp to a safe lower bound.
   let fs = if frame_size < 1 { 1 } else { frame_size }
@@ -624,12 +685,29 @@ fn run_dynamic(
     println(hex)
     return
   }
+  if output_path != "" &&
+    (format == "png" || format == "pbm" || format == "svg") {
+    let _ = mkdir_impl(output_path)
+    for i = 0; i < total; i = i + 1 {
+      let qr = @qr.encode_binary(frames[i], ecl_from_name(ecl), 1)
+      let fname = output_path + "/frame_" + frame_num_str(i) + "." + format
+      write_file_and_report(fname, encode_qr_image_bytes(qr, format))
+    }
+    let manifest = "{\"total_frames\":" +
+      total.to_string() +
+      ",\"frame_size\":" +
+      fs.to_string() +
+      "}"
+    let _ = write_file_impl(
+      output_path + "/manifest.json",
+      @utf8.encode(manifest),
+    )
+    println(
+      "# dynamic: " + total.to_string() + " frames written to " + output_path,
+    )
+    return
+  }
   if format == "png" {
-    // Output each frame as a PNG image (base64), one line per frame with
-    // a comment header: a faithful dynamic-stream screenshot series for
-    // the image-entry E2E (decode each PNG, re-hex, reassemble).
-    // FRAME_HEX carries the exact packed-frame bytes for per-frame
-    // comparison on the test side.
     for i = 0; i < total; i = i + 1 {
       let qr = @qr.encode_binary(frames[i], ecl_from_name(ecl), 1)
       println(
@@ -661,6 +739,7 @@ fn run_cli(args : Array[String]) -> Unit {
   let mut has_text : Bool = false
   let mut ecl : String = "M"
   let mut format : String = "pbm"
+  let mut output_path : String = ""
   let mut use_static : Bool = false
   let mut use_dynamic : Bool = false
   let mut use_decode_static : Bool = false
@@ -674,20 +753,38 @@ fn run_cli(args : Array[String]) -> Unit {
     let a = args[i]
     if a == "--text" {
       i = i + 1
-      if i < args.length() {
-        text = args[i]
-        has_text = true
+      if i >= args.length() {
+        println("Error: --text requires a value")
+        return
       }
+      text = args[i]
+      has_text = true
     } else if a == "--ecl" {
       i = i + 1
-      if i < args.length() {
-        ecl = args[i]
+      if i >= args.length() {
+        println("Error: --ecl requires a value")
+        return
       }
+      let v = args[i]
+      if v != "L" && v != "M" && v != "Q" && v != "H" {
+        println("Error: --ecl must be L, M, Q, or H (got '" + v + "')")
+        return
+      }
+      ecl = v
     } else if a == "--format" {
       i = i + 1
-      if i < args.length() {
-        format = args[i]
+      if i >= args.length() {
+        println("Error: --format requires a value")
+        return
       }
+      let v = args[i]
+      if v != "pbm" && v != "svg" && v != "png" && v != "hex" {
+        println(
+          "Error: --format must be pbm, svg, png, or hex (got '" + v + "')",
+        )
+        return
+      }
+      format = v
     } else if a == "--encode-static" {
       use_static = true
     } else if a == "--encode-dynamic" {
@@ -698,28 +795,44 @@ fn run_cli(args : Array[String]) -> Unit {
       use_decode_dynamic = true
     } else if a == "--decode-image-b64" {
       i = i + 1
-      if i < args.length() {
-        b64_data = args[i]
-        use_decode_image = true
+      if i >= args.length() {
+        println("Error: --decode-image-b64 requires a value")
+        return
       }
+      b64_data = args[i]
+      use_decode_image = true
     } else if a == "--hex" {
       i = i + 1
-      if i < args.length() {
-        hex_data = args[i]
+      if i >= args.length() {
+        println("Error: --hex requires a value")
+        return
       }
+      hex_data = args[i]
     } else if a == "--frame-size" {
       i = i + 1
-      if i < args.length() {
-        match parse_int(args[i]) {
-          Some(n) => if n > 0 { frame_size = n }
-          None => ()
+      if i >= args.length() {
+        println("Error: --frame-size requires a value")
+        return
+      }
+      match parse_int(args[i]) {
+        Some(n) => if n > 0 { frame_size = n }
+        None => {
+          println("Error: --frame-size must be a positive integer")
+          return
         }
       }
     } else if a == "--output" {
       i = i + 1
+      if i >= args.length() {
+        println("Error: --output requires a value")
+        return
+      }
+      output_path = args[i]
     } else if a == "--help" || a == "-h" {
       print_usage()
       return
+    } else {
+      println("Warning: unknown argument '" + a + "' (ignored)")
     }
     i = i + 1
   }
@@ -755,7 +868,7 @@ fn run_cli(args : Array[String]) -> Unit {
   if use_dynamic {
     // Dynamic stream pipeline: split into frames, one QR per frame.
     // Emit DYNAMIC_CASE blocks (matrix + frame hex) to stdout.
-    run_dynamic(data, ecl, frame_size, "cli", format)
+    run_dynamic(data, ecl, frame_size, "cli", format, output_path)
     return
   }
   if use_static {
@@ -791,7 +904,7 @@ fn run_cli(args : Array[String]) -> Unit {
           }
           println(hex)
         } else {
-          emit_image(qr, format)
+          emit_image(qr, format, output_path)
         }
       }
     }
@@ -805,7 +918,7 @@ fn run_cli(args : Array[String]) -> Unit {
       " mask=" +
       qr.mask().to_string(),
     )
-    emit_image(qr, format)
+    emit_image(qr, format, output_path)
   }
 }
 

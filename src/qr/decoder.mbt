@@ -56,12 +56,6 @@ fn decode_bool_modules(
   // obtain the exact same isfunction mask.
   let isfunction = mark_function_modules(version, size)
   let raw_bits = read_data_bits(modules, size, isfunction, mask)
-  // Step 5: Pack bits into codewords.
-  // Note: the encoder's draw_codewords uses `if right <= 6` (not `== 6`),
-  // which skips columns 0 and 3 near the end of the zigzag. This means the
-  // encoder only draws 200 bits for V1 (not 208). The missing 8 bits
-  // correspond to the last codeword, which the encoder leaves as 0 (initial
-  // false, then unmasked). We pad with 0 bits and rely on RS correction.
   let num_codewords = num_raw_data_modules(version) / 8
   let all_codewords = FixedArray::make(num_codewords, 0)
   for i = 0; i < num_codewords; i = i + 1 {
@@ -288,7 +282,7 @@ fn read_data_bits(
   let bits : Array[Int32] = []
   let mut right = size - 1
   while right >= 1 {
-    if right <= 6 {
+    if right == 6 {
       right = right - 1
     }
     for vert = 0; vert < size; vert = vert + 1 {
@@ -617,6 +611,9 @@ fn decode_segments(
             }
             let n = read_bits_array(bits, pos, 10)
             pos = pos + 10
+            if n > 999 {
+              return None
+            }
             result.push(48 + n / 100)
             result.push(48 + n / 10 % 10)
             result.push(48 + n % 10)
@@ -636,6 +633,9 @@ fn decode_segments(
             }
             let n = read_bits_array(bits, pos, 4)
             pos = pos + 4
+            if n > 9 {
+              return None
+            }
             result.push(48 + n)
             remaining = 0
           }
@@ -657,6 +657,9 @@ fn decode_segments(
             }
             let n = read_bits_array(bits, pos, 11)
             pos = pos + 11
+            if n / 45 >= 45 || n % 45 >= 45 {
+              return None
+            }
             result.push(alphanumeric_table[n / 45])
             result.push(alphanumeric_table[n % 45])
             remaining = remaining - 2
@@ -666,6 +669,9 @@ fn decode_segments(
             }
             let n = read_bits_array(bits, pos, 6)
             pos = pos + 6
+            if n >= 45 {
+              return None
+            }
             result.push(alphanumeric_table[n])
             remaining = 0
           }

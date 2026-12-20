@@ -119,7 +119,12 @@ pub fn decode_png_gray(png : BytesView) -> FixedArray[FixedArray[Int32]]? {
     }
     pos = pos + 12 + len
   }
-  if !seen_ihdr || width <= 0 || height <= 0 || idat.length() == 0 {
+  if !seen_ihdr ||
+    width <= 0 ||
+    height <= 0 ||
+    width > 65535 ||
+    height > 65535 ||
+    idat.length() == 0 {
     return None
   }
   if interlace != 0 {

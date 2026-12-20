@@ -133,9 +133,8 @@ pub fn rle_decompress_optimized(data : FixedArray[Int32]) -> FixedArray[Int32] {
 
   while i < data.length() {
     if data[i] == 255 {
-      // Extended run
       if i + 3 >= data.length() {
-        break
+        return FixedArray::make(0, 0)
       }
       let count = (data[i + 1] << 8) | data[i + 2]
       let value = data[i + 3]
@@ -146,9 +145,8 @@ pub fn rle_decompress_optimized(data : FixedArray[Int32]) -> FixedArray[Int32] {
 
       i = i + 4
     } else {
-      // Normal run
       if i + 1 >= data.length() {
-        break
+        return FixedArray::make(0, 0)
       }
       let count = data[i]
       let value = data[i + 1]

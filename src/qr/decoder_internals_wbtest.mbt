@@ -275,19 +275,19 @@ test "dec wb: read version info from qr" {
 
 ///|
 /// read_data_bits for V1: bit count matches the zigzag scan of non-function
-/// modules. The encoder skips some columns via `if right <= 6`, so the count
-/// is less than num_raw_data_modules (208); we verify against a simulated scan.
+/// modules. The encoder skips the timing column via `if right == 6`, so the
+/// count matches num_raw_data_modules (208) minus function modules in the
+/// timing column; we verify against a simulated scan.
 test "dec wb: read data bits v1" {
   let data = mk_bytes([72, 101, 108, 108, 111])
   let qr = encode_binary(data, ecc_low(), 1)
   let size = qr.size()
   let isfn = mark_function_modules(1, size)
   let raw_bits = read_data_bits(qr.modules, size, isfn, qr.mask)
-  // Simulate the encoder's zigzag scan to count expected data modules.
   let mut expected = 0
   let mut right = size - 1
   while right >= 1 {
-    if right <= 6 {
+    if right == 6 {
       right = right - 1
     }
     for vert = 0; vert < size; vert = vert + 1 {
@@ -316,11 +316,10 @@ test "dec wb: read data bits v5" {
   let version = qr.version()
   let isfn = mark_function_modules(version, size)
   let raw_bits = read_data_bits(qr.modules, size, isfn, qr.mask)
-  // Simulate the zigzag scan to count expected data modules.
   let mut expected = 0
   let mut right = size - 1
   while right >= 1 {
-    if right <= 6 {
+    if right == 6 {
       right = right - 1
     }
     for vert = 0; vert < size; vert = vert + 1 {

@@ -148,6 +148,9 @@ pub fn PackageHeader::from_bytes(bytes : FixedArray[Int32]) -> PackageHeader? {
     (bytes[8] << 16) |
     (bytes[9] << 8) |
     bytes[10]
+  if data_length < 0 {
+    return None
+  }
   let original_size = (bytes[11] << 24) |
     (bytes[12] << 16) |
     (bytes[13] << 8) |

@@ -9,7 +9,7 @@
 /// back to the global threshold.
 pub fn adaptive_binarize_bitmap(
   gray : FixedArray[FixedArray[Int32]],
-  tile : Int,
+  tile : Int32,
 ) -> FixedArray[FixedArray[Bool]]? {
   let height = gray.length()
   if height == 0 || gray[0].length() == 0 {
@@ -25,7 +25,7 @@ pub fn adaptive_binarize_bitmap(
     return None
   }
   // Global threshold as the degenerate-tile fallback.
-  let global_hist : FixedArray[Int] = FixedArray::make(256, 0)
+  let global_hist : FixedArray[Int32] = FixedArray::make(256, 0)
   for y = 0; y < height; y = y + 1 {
     for x = 0; x < width; x = x + 1 {
       let v = gray[y][x]
@@ -54,7 +54,7 @@ pub fn adaptive_binarize_bitmap(
     while tx < width {
       let tw = if tx + tile < width { tile } else { width - tx }
       // Per-tile histogram.
-      let hist : FixedArray[Int] = FixedArray::make(256, 0)
+      let hist : FixedArray[Int32] = FixedArray::make(256, 0)
       for y = ty; y < ty + th; y = y + 1 {
         for x = tx; x < tx + tw; x = x + 1 {
           let v = gray[y][x]
@@ -83,9 +83,7 @@ pub fn adaptive_binarize_bitmap(
 /// Full decode attempt on an already-binarized bitmap: finder
 /// localization -> candidate enumeration -> affine/perspective sampling
 /// -> decode_qr with 4-rotation retry.
-fn try_decode_bits(
-  bits : FixedArray[FixedArray[Bool]]
-) -> FixedArray[Int32]? {
+fn try_decode_bits(bits : FixedArray[FixedArray[Bool]]) -> FixedArray[Int32]? {
   let cands = find_finder_candidates(bits)
   if cands.length() < 3 {
     return None
@@ -139,13 +137,49 @@ fn try_decode_bits(
 }
 
 ///|
+/// Polarity-inverted copy of a binarized bitmap (true=dark <-> false=light).
+/// Used for light-on-dark (inverted) QR screenshots: after flipping, the
+/// dark-module finder scan sees the same 1:1:3:1:1 pattern as a normal code.
+fn invert_bits(
+  bits : FixedArray[FixedArray[Bool]],
+) -> FixedArray[FixedArray[Bool]] {
+  let height = bits.length()
+  let out : FixedArray[FixedArray[Bool]] = FixedArray::make(
+    height,
+    FixedArray::make(0, false),
+  )
+  for y = 0; y < height; y = y + 1 {
+    let width = bits[y].length()
+    out[y] = FixedArray::make(width, false)
+    for x = 0; x < width; x = x + 1 {
+      out[y][x] = !bits[y][x]
+    }
+  }
+  out
+}
+
+///|
+/// Decode a binarized bitmap in normal polarity first, then retry with
+/// inverted polarity (light modules on dark background).
+fn try_decode_bits_both(
+  bits : FixedArray[FixedArray[Bool]],
+) -> FixedArray[Int32]? {
+  match try_decode_bits(bits) {
+    Some(payload) => Some(payload)
+    None => try_decode_bits(invert_bits(bits))
+  }
+}
+
+///|
 /// Decode a QR code directly from grayscale pixels (screenshot-like input).
 /// Two-stage binarization strategy:
 ///   1. global Otsu (fast, correct for uniform illumination)
 ///   2. adaptive tile-wise Otsu retry (for uneven illumination)
-/// followed by finder localization -> affine/perspective resampling ->
-/// decode_qr with 4-rotation retry. Returns the original byte payload,
-/// or None if the image does not contain a decodable QR code.
+/// Each stage tries normal polarity first and falls back to inverted
+/// polarity (white modules on dark background). Followed by finder
+/// localization -> affine/perspective resampling -> decode_qr with
+/// 4-rotation retry. Returns the original byte payload, or None if the
+/// image does not contain a decodable QR code.
 pub fn decode_from_pixels(
   gray : FixedArray[FixedArray[Int32]],
 ) -> FixedArray[Int32]? {
@@ -154,7 +188,7 @@ pub fn decode_from_pixels(
     Some(b) => b
     None => return None
   }
-  match try_decode_bits(bits) {
+  match try_decode_bits_both(bits) {
     Some(payload) => return Some(payload)
     None => ()
   }
@@ -164,5 +198,5 @@ pub fn decode_from_pixels(
     Some(b) => b
     None => return None
   }
-  try_decode_bits(abits)
+  try_decode_bits_both(abits)
 }

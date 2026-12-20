@@ -452,7 +452,7 @@ fn draw_codewords(
   let mut i = 0
   let mut right = size - 1
   while right >= 1 {
-    if right <= 6 {
+    if right == 6 {
       right = right - 1
     }
     for vert = 0; vert < size; vert = vert + 1 {

@@ -170,7 +170,21 @@ fn main {
 | V1 | 17 | 14 | 11 | 7 |
 | V10 | 346 | 268 | 192 | 140 |
 | V20 | 970 | 754 | 532 | 388 |
-| V40 | 2953 | 2331 | 1663 | 1273 |
+| V40 | 2953 | 2331 | 1663 | 1276 |
+
+## 图片入口解码（像素 → 数据）
+
+- `decode_image_gray(data : Bytes) -> FixedArray[FixedArray[Int32]]?`
+  - 按魔数嗅探 PNG（灰度 bit depth 1/2/4/8、RGB、灰度+Alpha、RGBA，非隔行）与 BMP（24/32bpp、8/1bit 调色板）
+  - 返回灰度像素矩阵（0..255）
+
+- `decode_from_pixels(gray : FixedArray[FixedArray[Int32]]) -> FixedArray[Int32]?`
+  - 两级二值化：全局 Otsu → 分块自适应 Otsu（亮度不均/阴影）
+  - 每级先试正常极性（深码浅底），失败再试反色极性（浅码深底截图）
+  - finder 定位 → 仿射/透视重采样 → `decode_qr`（四向旋转重试）
+
+- `binarize_bitmap` / `adaptive_binarize_bitmap`
+  - 单独暴露的二值化原语（`true` 表示暗像素）
 
 ## 纠错级别
 

@@ -54,28 +54,28 @@ fn otsu_threshold(hist : FixedArray[Int32]) -> Int32? {
   if present <= 1 {
     return None
   }
-  let mut sum_all : Int32 = 0
+  let mut sum_all : Double = 0.0
   for i = 0; i < 256; i = i + 1 {
-    sum_all = sum_all + hist[i] * i
+    sum_all = sum_all + hist[i].to_double() * i.to_double()
   }
-  let mut w_b : Int32 = 0
-  let mut sum_b : Int32 = 0
+  let mut w_b : Double = 0.0
+  let mut sum_b : Double = 0.0
   let mut best_var : Double = -1.0
   let mut best_t : Int32 = 0
   for t = 0; t < 256; t = t + 1 {
-    w_b = w_b + hist[t]
-    if w_b == 0 {
+    w_b = w_b + hist[t].to_double()
+    if w_b == 0.0 {
       continue
     }
-    let w_f = total - w_b
-    if w_f == 0 {
+    let w_f = total.to_double() - w_b
+    if w_f == 0.0 {
       break
     }
-    sum_b = sum_b + hist[t] * t
-    let mu_b = sum_b.to_double() / w_b.to_double()
-    let mu_f = (sum_all - sum_b).to_double() / w_f.to_double()
+    sum_b = sum_b + hist[t].to_double() * t.to_double()
+    let mu_b = sum_b / w_b
+    let mu_f = (sum_all - sum_b) / w_f
     let diff = mu_b - mu_f
-    let var_between = w_b.to_double() * w_f.to_double() * diff * diff
+    let var_between = w_b * w_f * diff * diff
     if var_between > best_var {
       best_var = var_between
       best_t = t
@@ -752,72 +752,6 @@ fn try_decode_perspective(
     match decode_qr(m) {
       Some(payload) => return Some(payload)
       None => m = rotate_matrix_cw(m)
-    }
-  }
-  None
-}
-
-///|
-/// Decode a QR code directly from grayscale pixels (screenshot-like input).
-/// Pipeline: Otsu binarization -> finder localization -> affine module
-/// resampling -> decode_qr with 4-rotation retry; if the affine model
-/// fails, retry through a perspective homography anchored on the
-/// bottom-right alignment pattern. Returns the original byte payload,
-/// or None if the image does not contain a decodable QR code.
-pub fn decode_from_pixels(
-  gray : FixedArray[FixedArray[Int32]],
-) -> FixedArray[Int32]? {
-  let bits = match binarize_bitmap(gray) {
-    Some(b) => b
-    None => return None
-  }
-  let cands = find_finder_candidates(bits)
-  if cands.length() < 3 {
-    return None
-  }
-  // Enumerate candidate triples and try to decode each sampled matrix.
-  // Alignment patterns also match 1:1:3:1:1, so there may be more than
-  // three candidates; geometric + size validation inside sample_matrix
-  // filters bad triples, and decode_qr is the final judge.
-  let n = cands.length()
-  // Cap combinatorics on pathological inputs.
-  let max_c = if n > 12 { 12 } else { n }
-  for a = 0; a < max_c; a = a + 1 {
-    for b = a + 1; b < max_c; b = b + 1 {
-      for c = b + 1; c < max_c; c = c + 1 {
-        let p1 = cands[a]
-        let p2 = cands[b]
-        let p3 = cands[c]
-        // Try all assignments of (tl, tr, bl).
-        let combos = [
-          (p1, p2, p3),
-          (p1, p3, p2),
-          (p2, p1, p3),
-          (p2, p3, p1),
-          (p3, p1, p2),
-          (p3, p2, p1),
-        ]
-        for combo in combos {
-          let (tl, tr, bl) = combo
-          let mat = match sample_matrix(bits, tl, tr, bl) {
-            Some(m) => m
-            None => continue
-          }
-          // Orientation unknown: try 4 rotations.
-          let mut m = mat
-          for _r = 0; _r < 4; _r = _r + 1 {
-            match decode_qr(m) {
-              Some(payload) => return Some(payload)
-              None => m = rotate_matrix_cw(m)
-            }
-          }
-          // Affine failed: retry with perspective correction.
-          match try_decode_perspective(bits, tl, tr, bl) {
-            Some(payload) => return Some(payload)
-            None => ()
-          }
-        }
-      }
     }
   }
   None

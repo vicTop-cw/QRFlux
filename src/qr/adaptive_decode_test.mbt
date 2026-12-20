@@ -6,8 +6,8 @@
 /// from `dark` (left) to `bright` (right) — classic side-light photo.
 fn wb_gradient_light(
   src : FixedArray[FixedArray[Int32]],
-  dark : Int,
-  bright : Int,
+  dark : Int32,
+  bright : Int32,
 ) -> FixedArray[FixedArray[Int32]] {
   let h = src.length()
   let w = src[0].length()
@@ -19,10 +19,11 @@ fn wb_gradient_light(
     out[y] = FixedArray::make(w, 255)
     for x = 0; x < w; x = x + 1 {
       let t = if w > 1 { x.to_double() / (w - 1).to_double() } else { 0.0 }
-      let level = (dark.to_double() +
-        (bright.to_double() - dark.to_double()) * t) /
+      let level = (
+          dark.to_double() + (bright.to_double() - dark.to_double()) * t
+        ) /
         255.0
-      let v = (src[y][x].to_double() * level)
+      let v = src[y][x].to_double() * level
       let iv = v.to_int()
       out[y][x] = if iv < 0 { 0 } else if iv > 255 { 255 } else { iv }
     }
@@ -35,8 +36,8 @@ fn wb_gradient_light(
 fn wb_qr_gray(
   data : FixedArray[Int32],
   version : Int32,
-  scale : Int,
-  quiet : Int,
+  scale : Int32,
+  quiet : Int32,
 ) -> FixedArray[FixedArray[Int32]] {
   let qr = @qr.encode_binary(data, @qr.ecc_low(), version)
   let size = qr.size()
@@ -59,7 +60,7 @@ fn wb_qr_gray(
 }
 
 ///|
-fn wb_payload(n : Int) -> FixedArray[Int32] {
+fn wb_payload(n : Int32) -> FixedArray[Int32] {
   let fa = FixedArray::make(n, 0)
   for i = 0; i < n; i = i + 1 {
     fa[i] = (i * 53 + 7) & 0xFF
@@ -69,7 +70,10 @@ fn wb_payload(n : Int) -> FixedArray[Int32] {
 
 ///|
 /// Check helper: decoded payload equals expected.
-fn wb_check_payload(decoded : FixedArray[Int32]?, expected : FixedArray[Int32]) -> Bool {
+fn wb_check_payload(
+  decoded : FixedArray[Int32]?,
+  expected : FixedArray[Int32],
+) -> Bool {
   match decoded {
     Some(d) =>
       if d.length() != expected.length() {
@@ -138,9 +142,15 @@ test "wb adaptive binarize splits two-level tiles" {
       // (dark) -> local threshold ~195: fg 150 < 195 -> dark. A global
       // threshold (~95) would call the right-half fg bright (wrong).
       g[y][x] = if x < w / 2 {
-        if y % 2 == 0 { 200 } else { 40 }
+        if y % 2 == 0 {
+          200
+        } else {
+          40
+        }
+      } else if y % 2 == 0 {
+        150
       } else {
-        if y % 2 == 0 { 150 } else { 240 }
+        240
       }
     }
   }

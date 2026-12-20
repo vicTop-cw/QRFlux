@@ -7,7 +7,7 @@
 
 **项目名称**：QRFlux (闪码)  
 **项目描述**：纯 MoonBit 二维码无损文件传输  
-**当前状态**：48 轮迭代全部完成，项目处于可发布状态（1287/1287 单元测试通过，165/165 交叉验证通过，0 warnings，彩色QR+前端UI+摄像头扫码+无损传输深度测试+无损传输压力测试+薄弱点打磨测试+核心基础模块单元测试+decoder/编码器白盒测试+mask选择bug修复+变异对照测试+彩色QR边界测试+多段编码/图片参数/integrate/静态管线组合/fountain补全/解码器模式白盒/ECC纠错边界/stream边界/decoder鲁棒性/debug_codewords/web动态绑定/Forney修复回归/大版本ECC验证全部完成）
+**当前状态**：60 轮迭代全部完成，项目处于可发布状态（1376/1376 单元测试通过，165/165 交叉验证通过，0 warnings，彩色QR+前端UI+摄像头扫码+无损传输深度测试+无损传输压力测试+薄弱点打磨测试+核心基础模块单元测试+decoder/编码器白盒测试+mask选择bug修复+变异对照测试+彩色QR边界测试+多段编码/图片参数/integrate/静态管线组合/fountain补全/解码器模式白盒/ECC纠错边界/stream边界/decoder鲁棒性/debug_codewords/web动态绑定/Forney修复回归/大版本ECC验证+FIST-MBT 12轮自主迭代（zigzag标准合规修复+除零防护+整数溢出修复+协议验证加固+变异对照测试）全部完成）
 
 ---
 
@@ -317,14 +317,29 @@ T0 (Root) - QRFlux 完整项目
 
 > iter 32-34 薄弱点打磨轮1-12 共 231 个测试（iter 32 轮1-4 77 个 1056→1133 commit 64de714；iter 33 轮5-8 70 个 1133→1203 commit 96d5d57；iter 34 轮9-12 84 个 1203→1287 commit fd64ca1），12 个新方向：format/version info 边界 | mask 惩罚深度 | 位流边界 | 常量表完整性 | 静态管线 e2e | 帧大小边界 | 喷泉码鲁棒性 | 彩色 QR 映射 | 图片格式深度 | RS 极限 | 功能图案 | web 绑定
 
-**最终验证日期**：2026-11-07  
+**最终验证日期**：2026-12-11  
 **最终验证结果**：
 - `moon fmt`：通过
 - `moon check`：0 errors，0 warnings
-- `moon test --target js`：1287/1287 通过
+- `moon test --target js`：1376/1376 通过
 - `moon info`：0 errors
 - 交叉验证（V1~V40 全版本全纠错级全模式）：165/165 OK
 - WASM 构建：60895 字节（≈60KB）
 
 **已知限制**：
 - V40 大尺寸 QR（177×177）zxing-cpp 解码器无法解码（非 QRFlux bug，单元测试验证编码正确）
+
+---
+
+## FIST-MBT 自主迭代（iter 49~60，2026-12-10~11）
+
+| 迭代 | 内容 | 结果 |
+|------|------|------|
+| iter(49/60) | FIST-MBT 轮1-7 | 修复 moonbit_read_file NULL 检查、路径遍历防护、parse_int 溢出、JS FFI fallback、Windows mkdir、hex_to_bytes 上限、delete_file FFI、decode_segments 越界、split_into_frames 验证、reassemble_frames 上限、rle_decompress 截断、select_blocks cap、ColorQREncoder decode 尺寸验证 |
+| iter(50/60) | FIST-MBT 轮8 | ColorQREncoder::decode 测试尺寸修复 |
+| iter(51/60) | FIST-MBT 轮9 | decoder alphanumeric/numeric 越界检查 + stream total_frames 上限 |
+| iter(52/60) | FIST-MBT 轮10 | otsu_threshold Int32 溢出修复 + png_decode 尺寸上限 |
+| iter(53/60) | FIST-MBT 轮11 | PackageHeader data_length 负数检查 + 4 个变异对照测试 |
+| iter(54/60) | FIST-MBT 轮12 | fountain select_blocks 除零防护 + calculate_frames_needed 除零防护 + ColorQREncoder version 钳制 + 3 个变异对照测试 |
+| iter(55/60) | zigzag 标准合规修复 | `draw_codewords`/`read_data_bits` 的 `if right <= 6` 修复为 `if right == 6`（ISO/IEC 18004 标准），同步更新白盒测试和注释 |
+| iter(56~60) | 文档同步 | FIST-TASK-TREE.md / AGENTS.md 状态与数字同步 |

@@ -210,12 +210,9 @@ test "error branch polish 8: rs_correct heavy corruption no crash (lambda_deriv 
 
 ///|
 test "error branch polish 9: rs_correct error count mismatch returns None" {
-  // 破坏超过 V1-Low 纠错能力（3 码字）的模块，使 Chien 搜索找到的错误位置数
-  // 与 num_errors 不匹配，触发 error_positions.length() != num_errors 的 return None。
   let data = FixedArray::make(5, 0x42)
   let qr = @qr.encode_binary(data, @qr.ecc_low(), 1)
   let matrix = ebp_qrcode_to_matrix(qr)
-  // 翻转 15 个分散的数据区模块，远超纠错能力。
   matrix[9][9] = 1 - matrix[9][9]
   matrix[9][11] = 1 - matrix[9][11]
   matrix[9][13] = 1 - matrix[9][13]
@@ -231,6 +228,11 @@ test "error branch polish 9: rs_correct error count mismatch returns None" {
   matrix[15][15] = 1 - matrix[15][15]
   matrix[16][16] = 1 - matrix[16][16]
   matrix[17][17] = 1 - matrix[17][17]
+  matrix[9][3] = 1 - matrix[9][3]
+  matrix[10][3] = 1 - matrix[10][3]
+  matrix[11][3] = 1 - matrix[11][3]
+  matrix[12][3] = 1 - matrix[12][3]
+  matrix[13][3] = 1 - matrix[13][3]
   let result = @qr.decode_qr(matrix)
   assert_true(result is None)
 }

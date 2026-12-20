@@ -160,14 +160,10 @@ test "ip wb: read data bits v1 count" {
   let size = qr.size()
   let isfn = mark_function_modules(1, size)
   let raw_bits = read_data_bits(qr.modules, size, isfn, qr.mask)
-  // Simulate the encoder's zigzag scan to count expected data modules.
-  // The zigzag skips column 6 (timing) via `if right <= 6 { right -= 1 }`,
-  // which also shifts right=3→2 and right=1→0, so columns 0 and 3 are
-  // never visited. Compare against the simulated count, not total non_fn.
   let mut expected = 0
   let mut right = size - 1
   while right >= 1 {
-    if right <= 6 {
+    if right == 6 {
       right = right - 1
     }
     for vert = 0; vert < size; vert = vert + 1 {
@@ -182,7 +178,6 @@ test "ip wb: read data bits v1 count" {
     }
     right = right - 2
   }
-  // raw_bits.length() must equal the zigzag-scanned non-function count.
   assert_true(raw_bits.length() == expected)
   assert_true(expected > 0)
   assert_true(expected <= num_raw_data_modules(1))
@@ -276,7 +271,7 @@ test "ip wb: draw codewords zigzag v1" {
   let mut found = false
   let mut right = size - 1
   while right >= 1 {
-    if right <= 6 {
+    if right == 6 {
       right = right - 1
     }
     for vert = 0; vert < size; vert = vert + 1 {

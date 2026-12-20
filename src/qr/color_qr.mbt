@@ -83,8 +83,9 @@ pub struct ColorQREncoder {
 ///|
 /// Create a new Color QR encoder.
 pub fn ColorQREncoder::new(version : Int32) -> ColorQREncoder {
-  let size = version * 4 + 17
-  { version, size, }
+  let v = if version < 1 { 1 } else if version > 40 { 40 } else { version }
+  let size = v * 4 + 17
+  { version: v, size, }
 }
 
 ///|
@@ -145,6 +146,14 @@ pub fn ColorQREncoder::decode(
   self : ColorQREncoder,
   matrix : FixedArray[FixedArray[ColorQRColor]],
 ) -> FixedArray[Int32]? {
+  if matrix.length() != self.size {
+    return None
+  }
+  for i = 0; i < matrix.length(); i = i + 1 {
+    if matrix[i].length() != self.size {
+      return None
+    }
+  }
   let result = Array::make(0, 0)
 
   // Decode from 2x2 blocks

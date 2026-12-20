@@ -65,7 +65,7 @@ pub fn LTFountain::encode_block(
 }
 
 ///|
-/// Robust Soliton distribution: determines the degree for each encoded block.
+/// Degree distribution for encoded blocks (simplified Soliton-like).
 /// Returns a degree value between 1 and K.
 pub fn LTFountain::robust_soliton_degree(
   self : LTFountain,
@@ -112,14 +112,21 @@ pub fn LTFountain::select_blocks(
   seed : Int32,
   degree : Int32,
 ) -> Array[Int32] {
+  if self.num_blocks <= 0 {
+    return Array::make(0, 0)
+  }
+  let effective_degree = if degree > self.num_blocks {
+    self.num_blocks
+  } else {
+    degree
+  }
   let indices = Array::make(0, 0)
   let mut current_seed = seed
 
-  for i = 0; i < degree; i = i + 1 {
+  while indices.length() < effective_degree {
     current_seed = self.pseudo_random(current_seed)
     let idx = current_seed % self.num_blocks
 
-    // Avoid duplicates
     let mut duplicate = false
     for j in indices {
       if j == idx {

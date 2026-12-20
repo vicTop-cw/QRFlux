@@ -143,8 +143,14 @@ pub fn split_into_frames(
   data : FixedArray[Int32],
   max_payload : Int32,
 ) -> Array[FixedArray[Int32]] {
+  if max_payload <= 0 {
+    return Array::make(0, FixedArray::make(0, 0))
+  }
   let frames = Array::make(0, FixedArray::make(0, 0))
   let total_frames = (data.length() + max_payload - 1) / max_payload
+  if total_frames > 65535 {
+    return Array::make(0, FixedArray::make(0, 0))
+  }
   let checksum = crc16(data)
 
   for i = 0; i < total_frames; i = i + 1 {
@@ -201,6 +207,10 @@ pub fn reassemble_frames(
   let total_frames = first.total_frames
   let expected_checksum = first.checksum
   let total_data_len = first.data_length
+
+  if total_data_len < 0 || total_data_len > 10_000_000 {
+    return None
+  }
 
   // Verify frame count.
   if frames.length() != total_frames {
