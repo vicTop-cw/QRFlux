@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased (2026-12-20)
+
+### Added
+- PNG 解码补全：调色板 PLTE（1/2/4/8-bit）、16-bit（灰度/RGB/灰度+Alpha/RGBA）、Adam7 隔行解码、chunk CRC-32 校验
+- BMP 解码补全：BI_RGB 1/4/8/16/24/32bpp（16bpp 默认 5-5-5）、BI_BITFIELDS 16/32bpp 掩码、BI_RLE8/BI_RLE4（EOL/EOB/delta/absolute，截断防护）
+- CLI `--decode-image-file <path>`：直接读磁盘 PNG/BMP，绕过 base64 ≈28KB 命令行长度限制
+- 图片反色极性重试：深底浅码截图可解（正常极性失败后二值化取反重试）
+- 图片鲁棒性测试：非整数缩放/偏移、角落阴影、模糊、紧静区、PNG 颜色类型与过滤器 1-4、坏 CRC/截断变异对照、真实落盘与退化往返
+- `scripts/verify_png_files.py`：zxing-cpp 独立交叉验证仓库真实 PNG（14/14 OK + 变异 fixture 预期失败）
+- 图像入口边界测试：空/锯齿位图、像素越界钳制、单色退化、自适应分块平块回退
+
+### Fixed
+- 文档测试数与格式/CLI 限制描述漂移（README/申报书/USAGE/API/FIST-TASK-TREE/camera/plans）
+
+### Known limitations
+- V40 大尺寸 QR 在部分第三方解码器上存在解码限制（自研解码器可正常还原）
+- 浏览器 wasm-gc 路线受工具链限制；当前浏览器内引擎走 js 后端产物
+- 彩色 QR 非标准方案，需专用解码器；V1 无 alignment pattern 仅仿射；极端光照/重度模糊仍可能失败
+
 ## 0.2.0 (2026-11-15)
 
 ### Added

@@ -103,8 +103,8 @@ fn ire_zlib_stored(raw : Array[Int32]) -> Array[Int32] {
 ///|
 /// Build a syntactically valid PNG from a grayscale bitmap for a given
 /// color type (0=gray, 2=RGB, 3=palette, 4=gray+alpha, 6=RGBA),
-/// bit depth (1 only for gray), interlace flag, optional tEXt chunk and
-/// optional split across two IDAT chunks. Every chunk carries a valid CRC.
+/// bit depth (packed for gray/palette 1/2/4), interlace flag, optional tEXt
+/// chunk and optional split across two IDAT chunks. Valid chunk CRCs.
 fn ire_build_png(
   gray : FixedArray[FixedArray[Int32]],
   color_type : Int32,
@@ -118,13 +118,14 @@ fn ire_build_png(
   let raw : Array[Int32] = []
   for y = 0; y < height; y = y + 1 {
     raw.push(0) // filter type None
-    if color_type == 0 && bit_depth == 1 {
+    if color_type == 0 && bit_depth < 8 {
+      let maxv = (1 << bit_depth) - 1
       let mut bit = 0
       let mut byte_val = 0
       for x = 0; x < width; x = x + 1 {
-        let sample = if gray[y][x] >= 128 { 1 } else { 0 }
-        byte_val = (byte_val << 1) | sample
-        bit += 1
+        let sample = if gray[y][x] >= 128 { maxv } else { 0 }
+        byte_val = (byte_val << bit_depth) | sample
+        bit += bit_depth
         if bit == 8 {
           raw.push(byte_val & 0xFF)
           byte_val = 0
@@ -153,6 +154,23 @@ fn ire_build_png(
           raw.push(if v > 250 { 245 } else { v })
           raw.push(if v > 245 { 235 } else { v })
         }
+      }
+    } else if color_type == 3 && bit_depth < 8 {
+      let mut bit = 0
+      let mut byte_val = 0
+      for x = 0; x < width; x = x + 1 {
+        let sample = if gray[y][x] >= 128 { 1 } else { 0 }
+        byte_val = (byte_val << bit_depth) | sample
+        bit += bit_depth
+        if bit == 8 {
+          raw.push(byte_val & 0xFF)
+          byte_val = 0
+          bit = 0
+        }
+      }
+      if bit > 0 {
+        byte_val = byte_val << (8 - bit)
+        raw.push(byte_val & 0xFF)
       }
     } else if color_type == 3 {
       for x = 0; x < width; x = x + 1 {
@@ -749,4 +767,208 @@ test "image robustness: png bad chunk CRC rejected (mutation control)" {
   // IHDR CRC (which covers type + data).
   png[16] = (png[16] ^ 0xFF) & 0xFF
   assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(png)) is None)
+}
+
+///|
+/// Paeth predictor (mirrors the PNG spec) for the test-side filter encoder.
+fn ire_paeth(a : Int32, b : Int32, c : Int32) -> Int32 {
+  let p = a + b - c
+  let pa = if p > a { p - a } else { a - p }
+  let pb = if p > b { p - b } else { b - p }
+  let pc = if p > c { p - c } else { c - p }
+  if pa <= pb && pa <= pc {
+    a
+  } else if pb <= pc {
+    b
+  } else {
+    c
+  }
+}
+
+///|
+/// Build a gray8 PNG whose scanlines use the given PNG filter type
+/// (0=None, 1=Sub, 2=Up, 3=Average, 4=Paeth).
+fn ire_build_png_filtered(
+  gray : FixedArray[FixedArray[Int32]],
+  filter_type : Int32,
+) -> FixedArray[Int32] {
+  let height = gray.length()
+  let width = gray[0].length()
+  let raw : Array[Int32] = []
+  let prev : FixedArray[Int32] = FixedArray::make(width, 0)
+  for y = 0; y < height; y = y + 1 {
+    raw.push(filter_type)
+    let cur : FixedArray[Int32] = FixedArray::make(width, 0)
+    for x = 0; x < width; x = x + 1 {
+      let v = gray[y][x] & 0xFF
+      cur[x] = v
+      let a = if x > 0 { gray[y][x - 1] & 0xFF } else { 0 }
+      let b = prev[x]
+      let c = if x > 0 { prev[x - 1] } else { 0 }
+      let pred = if filter_type == 1 {
+        a
+      } else if filter_type == 2 {
+        b
+      } else if filter_type == 3 {
+        (a + b) / 2
+      } else {
+        ire_paeth(a, b, c)
+      }
+      raw.push((v - pred) & 0xFF)
+    }
+    for x = 0; x < width; x = x + 1 {
+      prev[x] = cur[x]
+    }
+  }
+  ire_assemble_png(raw, width, height, 0, 8, 0)
+}
+
+///|
+/// Recompute the CRC of the chunk starting at `pos` in-place.
+fn ire_fix_chunk_crc(png : FixedArray[Int32], pos : Int32) -> Unit {
+  let len = (png[pos] << 24) |
+    (png[pos + 1] << 16) |
+    (png[pos + 2] << 8) |
+    png[pos + 3]
+  let crc_in : Array[Int32] = []
+  for i = 0; i < 4 + len; i = i + 1 {
+    crc_in.push(png[pos + 4 + i] & 0xFF)
+  }
+  let crc = ire_crc32(crc_in)
+  let cpos = pos + 8 + len
+  png[cpos] = (crc >> 24) & 0xFF
+  png[cpos + 1] = (crc >> 16) & 0xFF
+  png[cpos + 2] = (crc >> 8) & 0xFF
+  png[cpos + 3] = crc & 0xFF
+}
+
+///|
+/// Locate the start of a chunk with the given 4-char type; -1 if absent.
+fn ire_find_chunk(png : FixedArray[Int32], kind : String) -> Int32 {
+  let chars = kind.to_array()
+  let mut pos = 8
+  while pos + 12 <= png.length() {
+    let len = (png[pos] << 24) |
+      (png[pos + 1] << 16) |
+      (png[pos + 2] << 8) |
+      png[pos + 3]
+    let t0 = png[pos + 4]
+    let t1 = png[pos + 5]
+    let t2 = png[pos + 6]
+    let t3 = png[pos + 7]
+    if t0 == chars[0].to_int() &&
+      t1 == chars[1].to_int() &&
+      t2 == chars[2].to_int() &&
+      t3 == chars[3].to_int() {
+      return pos
+    }
+    pos = pos + 12 + len
+  }
+  -1
+}
+
+///|
+test "image robustness: png filter types 1-4 roundtrip" {
+  let data = img_bytes([117, 118, 119, 120])
+  let qr = @qr.encode_binary(data, @qr.ecc_low(), 1)
+  let gray = img_render_gray(img_qr_to_matrix(qr), 4, 4, 0, 255)
+  for ft in [1, 2, 3, 4] {
+    let png = ire_build_png_filtered(gray, ft)
+    ire_png_roundtrip_payload(png, data, "png filter \{ft}")
+  }
+}
+
+///|
+test "image robustness: png gray 2-bit and 4-bit decode" {
+  let data = img_bytes([121, 122, 123, 124])
+  let qr = @qr.encode_binary(data, @qr.ecc_low(), 1)
+  let gray = img_render_gray(img_qr_to_matrix(qr), 4, 4, 0, 255)
+  let png2 = ire_build_png(gray, 0, 2, 0, false, false)
+  ire_png_roundtrip_payload(png2, data, "png gray2")
+  let png4 = ire_build_png(gray, 0, 4, 0, false, false)
+  ire_png_roundtrip_payload(png4, data, "png gray4")
+}
+
+///|
+test "image robustness: png palette 1/2/4-bit decode" {
+  let data = img_bytes([125, 126, 127, 128])
+  let qr = @qr.encode_binary(data, @qr.ecc_low(), 1)
+  let gray = img_render_gray(img_qr_to_matrix(qr), 4, 4, 0, 255)
+  for bd in [1, 2, 4] {
+    let png = ire_build_png(gray, 3, bd, 0, false, false)
+    ire_png_roundtrip_payload(png, data, "png palette bd \{bd}")
+  }
+}
+
+///|
+/// Mutation controls for malformed PNG structure: invalid IHDR length,
+/// missing palette, invalid palette index, invalid interlace, invalid
+/// color type / bit depth, invalid filter type, truncated scanlines,
+/// bad chunk length, empty IDAT.
+test "image robustness: png malformed inputs rejected (mutation controls)" {
+  let data = img_bytes([131, 132])
+  let qr = @qr.encode_binary(data, @qr.ecc_low(), 1)
+  let gray = img_render_gray(img_qr_to_matrix(qr), 4, 4, 0, 255)
+  // 1) Bad IHDR length (12 bytes) with a valid CRC -> rejected.
+  let bad_ihdr = ire_assemble_png([0, 0], 1, 1, 0, 8, 0)
+  let ihdr_pos = ire_find_chunk(bad_ihdr, "IHDR")
+  assert_true(ihdr_pos == 8)
+  // Rebuild a tiny PNG with an IHDR chunk carrying 12 data bytes.
+  let out : Array[Int32] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+  ire_append_chunk(out, "IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0])
+  ire_append_chunk(out, "IDAT", ire_zlib_stored([0, 0]))
+  ire_append_chunk(out, "IEND", [])
+  assert_true(
+    @qr.decode_image_gray(@qr.bytes_of_i32(FixedArray::from_array(out))) is None,
+  )
+  // 2) Invalid chunk length (claims more bytes than available).
+  let malformed = ire_build_png(gray, 0, 8, 0, false, false)
+  malformed[11] = 200
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(malformed)) is None)
+  // 3) Missing PLTE for color type 3.
+  let no_plte = ire_assemble_png([0, 1, 0, 1], 2, 2, 3, 8, 0)
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(no_plte)) is None)
+  // 4) Invalid palette index (PLTE has 2 entries, pixel index 5).
+  let pal_png = ire_build_png(gray, 3, 8, 0, false, false)
+  let idat_pos = ire_find_chunk(pal_png, "IDAT")
+  assert_true(idat_pos > 0)
+  let raw_off = idat_pos + 8 + 7
+  pal_png[raw_off + 1] = 5
+  ire_fix_chunk_crc(pal_png, idat_pos)
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(pal_png)) is None)
+  // 5) Invalid interlace value 2.
+  let bad_interlace = ire_assemble_png([0, 0], 1, 1, 0, 8, 2)
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(bad_interlace)) is None)
+  // 6) Invalid color type 7 and invalid depth combo (RGB depth 4).
+  let bad_type = ire_assemble_png([0, 0], 1, 1, 7, 8, 0)
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(bad_type)) is None)
+  let bad_depth = ire_assemble_png([0, 0], 1, 1, 2, 4, 0)
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(bad_depth)) is None)
+  // 7) Invalid filter type 5.
+  let bad_filter = ire_assemble_png([5, 0], 1, 1, 0, 8, 0)
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(bad_filter)) is None)
+  // 8) Truncated scanline data (1 byte for 1x1 gray8 needs 2).
+  let short_raw = ire_assemble_png([0], 1, 1, 0, 8, 0)
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(short_raw)) is None)
+  // 9) Empty IDAT (IHDR + IEND only).
+  let empty_out : Array[Int32] = [
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+  ]
+  let ihdr2 : Array[Int32] = []
+  ire_push_be32(ihdr2, 1)
+  ire_push_be32(ihdr2, 1)
+  ihdr2.push(8)
+  ihdr2.push(0)
+  ihdr2.push(0)
+  ihdr2.push(0)
+  ihdr2.push(0)
+  ire_append_chunk(empty_out, "IHDR", ihdr2)
+  ire_append_chunk(empty_out, "IEND", [])
+  assert_true(
+    @qr.decode_image_gray(@qr.bytes_of_i32(FixedArray::from_array(empty_out)))
+    is None,
+  )
+  // 10) Zero width.
+  let zero_w = ire_assemble_png([], 0, 1, 0, 8, 0)
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(zero_w)) is None)
 }

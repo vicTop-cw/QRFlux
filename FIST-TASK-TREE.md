@@ -7,7 +7,7 @@
 
 **项目名称**：QRFlux (闪码)  
 **项目描述**：纯 MoonBit 二维码无损文件传输  
-**当前状态**：60 轮迭代全部完成，项目处于可发布状态（1376/1376 单元测试通过，165/165 交叉验证通过，0 warnings，彩色QR+前端UI+摄像头扫码+无损传输深度测试+无损传输压力测试+薄弱点打磨测试+核心基础模块单元测试+decoder/编码器白盒测试+mask选择bug修复+变异对照测试+彩色QR边界测试+多段编码/图片参数/integrate/静态管线组合/fountain补全/解码器模式白盒/ECC纠错边界/stream边界/decoder鲁棒性/debug_codewords/web动态绑定/Forney修复回归/大版本ECC验证+FIST-MBT 12轮自主迭代（zigzag标准合规修复+除零防护+整数溢出修复+协议验证加固+变异对照测试）全部完成）
+**当前状态**：60 轮迭代全部完成，项目处于可发布状态（1426/1426 单元测试通过，165/165 交叉验证通过，0 warnings，彩色QR+前端UI+摄像头扫码+无损传输深度测试+无损传输压力测试+薄弱点打磨测试+核心基础模块单元测试+decoder/编码器白盒测试+mask选择bug修复+变异对照测试+彩色QR边界测试+多段编码/图片参数/integrate/静态管线组合/fountain补全/解码器模式白盒/ECC纠错边界/stream边界/decoder鲁棒性/debug_codewords/web动态绑定/Forney修复回归/大版本ECC验证+FIST-MBT 12轮自主迭代（zigzag标准合规修复+除零防护+整数溢出修复+协议验证加固+变异对照测试）全部完成）
 
 ---
 
@@ -321,14 +321,14 @@ T0 (Root) - QRFlux 完整项目
 **最终验证结果**：
 - `moon fmt`：通过
 - `moon check`：0 errors，0 warnings
-- `moon test --target js`：1408/1408 通过
+- `moon test --target js`：1426/1426 通过
 - `moon info`：0 errors
 - 交叉验证（V1~V40 全版本全纠错级全模式）：165/165 OK
 - WASM 构建：60895 字节（≈60KB）
 
 **已知限制**：
 - V40 大尺寸 QR（177×177）zxing-cpp 解码器无法解码（非 QRFlux bug，单元测试验证编码正确）
-- 2026-12-20 已修复/收口：PNG 解码补全 palette/16-bit/Adam7/CRC 校验；BMP 补全 16bpp/BI_BITFIELDS/RLE8/RLE4/4bpp；CLI 新增 `--decode-image-file` 绕过 base64 命令行长度限制；反色极性重试已支持；文档与测试数同步至 1408。
+- 2026-12-20 已修复/收口：PNG 解码补全 palette/16-bit/Adam7/CRC 校验；BMP 补全 16bpp/BI_BITFIELDS/RLE8/RLE4/4bpp；CLI 新增 `--decode-image-file` 绕过 base64 命令行长度限制；反色极性重试已支持；文档与测试数同步至 1426（追加 PNG 过滤器 1-4/palette 1/2/4-bit/gray 2/4-bit、RLE absolute/delta、4bpp/32bpp 掩码与图像入口边界测试）。
 
 ---
 

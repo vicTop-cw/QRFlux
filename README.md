@@ -5,7 +5,7 @@
 [![Made with MoonBit](https://img.shields.io/badge/MoonBit-0.1.20261104-blue)](https://www.moonbitlang.com)
 [![Version](https://img.shields.io/badge/version-0.2.0-blue)](./CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1408%2F1408-brightgreen)](./src)
+[![Tests](https://img.shields.io/badge/tests-1426%2F1426-brightgreen)](./src)
 [![Cross-validation](https://img.shields.io/badge/zxing--cpp-165%2F165-brightgreen)](./scripts)
 
 **QRFlux** 用纯 MoonBit 实现了完整的二维码无损文件传输链路：**压缩选档 → 二进制分片 → 动态 QR 码流 → 扫码重组 → 无损还原验证**。零三方依赖——QR 编码器、GF(256) 域运算、Reed-Solomon ECC、LT 喷泉码全部自研。
@@ -14,7 +14,7 @@
 
 ## 当前状态
 
-48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1408/1408 测试全绿，165/165 交叉验证通过 + zxing-cpp PNG 交叉验证 13/13**（2026-12-20 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
+48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1426/1426 测试全绿，165/165 交叉验证通过 + zxing-cpp PNG 交叉验证 14/14**（2026-12-20 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
 
 ## 能力清单
 
@@ -53,9 +53,9 @@
 - **透视校正**：三点仿射失败后，自动用右下 alignment pattern 锚定四点 homography 重采样（V2+ 有 alignment；V1 仅仿射）
 - **等价边界**：亮度极端不均场景需调用方预处理；V1 无 alignment pattern 故不覆盖强透视
 
-**PNG 文件直读（自研）**：`decode_png_gray(bytes)` 支持非隔行灰度（bit depth 1/2/4/8）、
-RGB、灰度+Alpha、RGBA（8 位）；chunk 解析、反 filter（5 种）、位深/色彩展开自研，
-zlib 解压复用 MoonBit 标准库。CLI 可直接解码截图：
+**PNG 文件直读（自研）**：`decode_png_gray(bytes)` 支持灰度（1/2/4/8/16 位）、RGB、灰度+Alpha、
+RGBA（8/16 位）、调色板 PLTE（1/2/4/8 位）与 Adam7 隔行；chunk 解析（含 CRC-32 校验）、
+反 filter（5 种）、位深/色彩展开自研，zlib 解压复用 MoonBit 标准库。CLI 可直接解码截图：
 
 ```sh
 # 推荐：直接读磁盘图片（PNG/BMP，无 base64 命令行长度上限）
@@ -69,7 +69,7 @@ moon run cmd/main -- --decode-image-b64 $b64
 
 ```sh
 python scripts/verify_image_pipeline.py    # 22/22 OK（含动态码流忠实图像 E2E）（PNG/BMP/GIF/TIFF/JPEG/WebP 多格式 + 扰动矩阵）
-python scripts/verify_png_files.py        # zxing-cpp 独立交叉验证仓库 PNG：13/13 OK + 变异图预期失败
+python scripts/verify_png_files.py        # zxing-cpp 独立交叉验证仓库 PNG：14/14 OK + 3 个变异/错误 fixture 预期失败
 ```
 
 **前端解码**：`web/camera.html` 主路径走本地 `/api/decode-image`（server.js 用 `spawnSync`
@@ -89,11 +89,11 @@ fallback；外部图像库不再在主路径上。
 |---|---|---|
 | moon fmt --check | 通过 | `moon fmt --check` |
 | moon check | 0 errors, 0 warnings | `moon check` |
-| moon test --target js | **1408/1408** | `moon test --target js` |
+| moon test --target js | **1426/1426** | `moon test --target js` |
 | 交叉验证（zxing-cpp，V1~V40 全版本全纠错级全模式） | **165/165 OK** | `moon run cmd/main > batch.txt && python scripts/verify_qr.py batch.txt` |
 | WASM（release） | 56968 字节（≈56KB） | `moon build --target wasm --release` |
 
-### 测试覆盖分类（1408 个测试）
+### 测试覆盖分类（1426 个测试）
 
 | 类别 | 数量 | 覆盖内容 |
 |------|------|----------|

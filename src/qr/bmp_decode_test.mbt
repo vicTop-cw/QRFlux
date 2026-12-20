@@ -78,6 +78,13 @@ fn bmp_build(
       for x = 0; x < width; x = x + 1 {
         buf.write_byte((pix[y * width + x] & 0xFF).to_byte())
       }
+    } else if bpp == 4 {
+      // 4bpp packed palette indices, high nibble first
+      for x2 = 0; x2 < width; x2 = x2 + 2 {
+        let hi = pix[y * width + x2] & 0xF
+        let lo = if x2 + 1 < width { pix[y * width + x2 + 1] & 0xF } else { 0 }
+        buf.write_byte(((hi << 4) | lo).to_byte())
+      }
     } else {
       // bpp == 1: packed bits, MSB first
       for byte_i = 0; byte_i < row_len; byte_i = byte_i + 1 {
@@ -422,4 +429,214 @@ fn bmp_build_rle(
     buf.write_byte((enc[i] & 0xFF).to_byte())
   }
   buf.to_bytes()
+}
+
+///|
+/// Build a 32bpp BI_BITFIELDS BMP with custom masks and ARGB-style pixels.
+fn bmp_build_32_bf(
+  width : Int32,
+  height : Int32,
+  masks : Array[Int32],
+  pix32 : Array[Int32],
+  top_down : Bool,
+) -> Bytes {
+  let data_offset = 14 + 40 + 12
+  let buf = Buffer()
+  buf.write_byte(b'B')
+  buf.write_byte(b'M')
+  bmp_w32(buf, data_offset + width * 4 * height)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, data_offset)
+  bmp_w32(buf, 40)
+  bmp_w32(buf, width)
+  bmp_w32(buf, if top_down { -height } else { height })
+  bmp_w16(buf, 1)
+  bmp_w16(buf, 32)
+  bmp_w32(buf, 3) // BI_BITFIELDS
+  bmp_w32(buf, 0)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, 0)
+  for i = 0; i < 3; i = i + 1 {
+    bmp_w32(buf, if i < masks.length() { masks[i] } else { 0 })
+  }
+  for row = 0; row < height; row = row + 1 {
+    let y = if top_down { row } else { height - 1 - row }
+    for x = 0; x < width; x = x + 1 {
+      bmp_w32(buf, pix32[y * width + x])
+    }
+  }
+  buf.to_bytes()
+}
+
+///|
+test "bmp 4bpp palette roundtrip" {
+  // 4x2: top row indices 0,1,0,1; bottom row 1,1,1,1
+  let palette : Array[Int32] = [0x000000, 0xFFFFFF]
+  let pix : Array[Int32] = [0, 1, 0, 1, 1, 1, 1, 1]
+  let bmp = bmp_build(4, 2, 4, palette, pix, false)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 0)
+  assert_true(gray[0][1] == 255)
+  assert_true(gray[0][2] == 0)
+  assert_true(gray[0][3] == 255)
+  assert_true(gray[1][0] == 255)
+  assert_true(gray[1][3] == 255)
+}
+
+///|
+test "bmp 32bpp bitfields roundtrip" {
+  let masks : Array[Int32] = [0x00FF0000, 0x0000FF00, 0x000000FF]
+  let pix : Array[Int32] = [0x00FFFFFF, 0x00FF0000, 0x00000000, 0x0000FF00]
+  let bmp = bmp_build_32_bf(2, 2, masks, pix, false)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 255)
+  assert_true(gray[0][1] == 76) // pure red
+  assert_true(gray[1][0] == 0)
+  assert_true(gray[1][1] == 149) // pure green
+}
+
+///|
+test "bmp RLE8 absolute mode with odd padding" {
+  let enc : Array[Int32] = [
+    0, 3, 1, 0, 1, 0, // absolute 3 pixels [1,0,1] + pad byte
+     1, 0, // 1 black pixel
+     0, 0, 0, 1,
+  ]
+  let bmp = bmp_build_rle(4, 1, 8, 1, enc)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 255)
+  assert_true(gray[0][1] == 0)
+  assert_true(gray[0][2] == 255)
+  assert_true(gray[0][3] == 0)
+}
+
+///|
+test "bmp RLE4 absolute mode with odd padding" {
+  let enc : Array[Int32] = [
+    0, 5, 0x10, 0x00, 0x10, 0, // absolute 5 pixels [1,0,0,0,1] + pad
+     1, 0x10, // 1 white pixel (high nibble 1)
+     0, 0, 0, 1,
+  ]
+  let bmp = bmp_build_rle(6, 1, 4, 2, enc)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 255)
+  assert_true(gray[0][1] == 0)
+  assert_true(gray[0][2] == 0)
+  assert_true(gray[0][3] == 0)
+  assert_true(gray[0][4] == 255)
+  assert_true(gray[0][5] == 255)
+}
+
+///|
+test "bmp RLE8 delta command" {
+  // Delta (0,+1) moves up one row, then draw 2 black + 2 white on top row.
+  let enc : Array[Int32] = [0, 2, 0, 1, 2, 0, 2, 1, 0, 0, 0, 1]
+  let bmp = bmp_build_rle(4, 2, 8, 1, enc)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 0)
+  assert_true(gray[0][1] == 0)
+  assert_true(gray[0][2] == 255)
+  assert_true(gray[0][3] == 255)
+  // Bottom row untouched -> default white.
+  assert_true(gray[1][0] == 255)
+}
+
+///|
+test "bmp RLE8 overflowing runs are clipped" {
+  // 2x1 image; stream paints 5 pixels and an extra out-of-range row.
+  let enc : Array[Int32] = [5, 1, 0, 0, 2, 0, 0, 0, 0, 1]
+  let bmp = bmp_build_rle(2, 1, 8, 1, enc)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray.length() == 1)
+  assert_true(gray[0][0] == 255)
+  assert_true(gray[0][1] == 255)
+}
+
+///|
+test "bmp RLE truncations rejected (mutation controls)" {
+  // RLE8 absolute claims 5 bytes but only 2 available.
+  assert_true(
+    @qr.decode_bmp_gray(bmp_build_rle(4, 1, 8, 1, [0, 5, 1, 2])) is None,
+  )
+  // RLE4 absolute claims 5 pixels (3 bytes) but only 1 provided.
+  assert_true(
+    @qr.decode_bmp_gray(bmp_build_rle(4, 1, 4, 2, [0, 5, 0x10])) is None,
+  )
+  // Delta command missing its dy byte.
+  assert_true(@qr.decode_bmp_gray(bmp_build_rle(4, 1, 8, 1, [0, 2, 0])) is None)
+}
+
+///|
+/// Mutation controls: malformed/unsupported BMP headers must be rejected.
+test "bmp malformed headers rejected (mutation controls)" {
+  let pix24 : Array[Int32] = [0xFFFFFF]
+  let bmp24 = bmp_build(1, 1, 24, [], pix24, false)
+  // header_size < 40
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(bmp24, 14, 20)) is None)
+  // width 0
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(bmp24, 18, 0)) is None)
+  // height 0
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(bmp24, 22, 0)) is None)
+  // invalid compression 7
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(bmp24, 30, 7)) is None)
+  // invalid bpp 12
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(bmp24, 28, 12)) is None)
+  // BI_BITFIELDS with 24bpp
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(bmp24, 30, 3)) is None)
+  // Palette table truncated (8bpp, 2 entries; keep 58 of 66 bytes)
+  let bmp8 = bmp_build(2, 1, 8, [0x000000, 0xFFFFFF], [0, 1], false)
+  assert_true(@qr.decode_bmp_gray(bmp_truncated(bmp8, 58)) is None)
+  // Uncompressed pixel data truncated (2x2 24bpp needs 54+16=70)
+  let bmp2 = bmp_build(2, 2, 24, [], [0xFFFFFF, 0, 0, 0xFFFFFF], false)
+  assert_true(@qr.decode_bmp_gray(bmp_truncated(bmp2, 60)) is None)
+  // Bitfields with a zero mask
+  let bf_zero = bmp_build_16(1, 1, 3, [0, 0x07E0, 0x001F], [0], false)
+  assert_true(@qr.decode_bmp_gray(bf_zero) is None)
+  // Bitfields file shorter than masks (needs 66 bytes)
+  let bf_ok = bmp_build_16(1, 1, 3, [0xF800, 0x07E0, 0x001F], [0], false)
+  assert_true(@qr.decode_bmp_gray(bmp_truncated(bf_ok, 60)) is None)
+  // RLE8 with 4bpp and RLE4 with 8bpp
+  assert_true(@qr.decode_bmp_gray(bmp_build_rle(2, 1, 4, 1, [0, 1])) is None)
+  assert_true(@qr.decode_bmp_gray(bmp_build_rle(2, 1, 8, 2, [0, 1])) is None)
+  // RLE with data_offset past EOF
+  let rle_ok = bmp_build_rle(4, 1, 8, 1, [4, 1, 0, 0, 0, 1])
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(rle_ok, 10, 0xFF)) is None)
 }
