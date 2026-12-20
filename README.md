@@ -5,7 +5,7 @@
 [![Made with MoonBit](https://img.shields.io/badge/MoonBit-0.1.20261104-blue)](https://www.moonbitlang.com)
 [![Version](https://img.shields.io/badge/version-0.2.0-blue)](./CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1426%2F1426-brightgreen)](./src)
+[![Tests](https://img.shields.io/badge/tests-1445%2F1445-brightgreen)](./src)
 [![Cross-validation](https://img.shields.io/badge/zxing--cpp-165%2F165-brightgreen)](./scripts)
 
 **QRFlux** 用纯 MoonBit 实现了完整的二维码无损文件传输链路：**压缩选档 → 二进制分片 → 动态 QR 码流 → 扫码重组 → 无损还原验证**。零三方依赖——QR 编码器、GF(256) 域运算、Reed-Solomon ECC、LT 喷泉码全部自研。
@@ -14,7 +14,7 @@
 
 ## 当前状态
 
-48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1426/1426 测试全绿，165/165 交叉验证通过 + zxing-cpp PNG 交叉验证 14/14**（2026-12-20 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
+48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1445/1445 测试全绿，165/165 交叉验证通过 + zxing-cpp PNG 交叉验证 14/14**（2026-12-20 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
 
 ## 能力清单
 
@@ -89,11 +89,11 @@ fallback；外部图像库不再在主路径上。
 |---|---|---|
 | moon fmt --check | 通过 | `moon fmt --check` |
 | moon check | 0 errors, 0 warnings | `moon check` |
-| moon test --target js | **1426/1426** | `moon test --target js` |
+| moon test --target js | **1445/1445** | `moon test --target js` |
 | 交叉验证（zxing-cpp，V1~V40 全版本全纠错级全模式） | **165/165 OK** | `moon run cmd/main > batch.txt && python scripts/verify_qr.py batch.txt` |
 | WASM（release） | 56968 字节（≈56KB） | `moon build --target wasm --release` |
 
-### 测试覆盖分类（1426 个测试）
+### 测试覆盖分类（1445 个测试）
 
 | 类别 | 数量 | 覆盖内容 |
 |------|------|----------|

@@ -10,6 +10,7 @@
 - 图片鲁棒性测试：非整数缩放/偏移、角落阴影、模糊、紧静区、PNG 颜色类型与过滤器 1-4、坏 CRC/截断变异对照、真实落盘与退化往返
 - `scripts/verify_png_files.py`：zxing-cpp 独立交叉验证仓库真实 PNG（14/14 OK + 变异 fixture 预期失败）
 - 图像入口边界测试：空/锯齿位图、像素越界钳制、单色退化、自适应分块平块回退
+- 覆盖率收口补强：whitebox 测试驱动几何退化分支 + 黑盒错误分支（stream/package/strategy/color_qr/PNG/BMP）；src/qr 行覆盖 2065→2107/2147 (98.1%)，测试数 1426→1445
 
 ### Fixed
 - 文档测试数与格式/CLI 限制描述漂移（README/申报书/USAGE/API/FIST-TASK-TREE/camera/plans）
