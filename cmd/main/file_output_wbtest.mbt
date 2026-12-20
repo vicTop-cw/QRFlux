@@ -677,3 +677,42 @@ test "file_output: degraded png disk roundtrip and finder mutation" {
   }
   assert_true(@qr.decode_from_pixels(noisy) is None)
 }
+
+///|
+/// 测试 31：--decode-image-file 大图落盘解码（>28KB PNG，绕过命令行 base64 上限），
+/// 附变异对照（改坏 PNG 签名必须失败）与缺文件路径。
+test "file_output: decode image file large png" {
+  let data = gen_random(50)
+  let qr = @qr.encode_binary(data, @qr.ecc_medium(), 5)
+  let png_data = @qr.to_png(qr, 10, 4)
+  let png_bytes = png_to_bytes(png_data)
+  // Base64 of >21KB binary exceeds ~28KB; file path avoids the CLI limit.
+  assert_true(png_bytes.length() > 21000)
+  let path = "qrflux_test_large.png"
+  assert_true(write_file_impl(path, png_bytes) == 0)
+  match decode_image_file(path) {
+    Some(decoded) => {
+      assert_true(decoded.length() == data.length())
+      for i = 0; i < data.length(); i = i + 1 {
+        assert_true(decoded[i] == data[i])
+      }
+    }
+    None => assert_true(false)
+  }
+  // 变异对照：改坏 PNG 签名字节后落盘，decode_image_file 必须返回 None
+  let corrupted : FixedArray[Int32] = FixedArray::make(png_data.length(), 0)
+  for i = 0; i < png_data.length(); i = i + 1 {
+    corrupted[i] = if i == 0 { 0x00 } else { png_data[i] }
+  }
+  let bad_path = "qrflux_test_large_bad.png"
+  assert_true(write_file_impl(bad_path, png_to_bytes(corrupted)) == 0)
+  assert_true(decode_image_file(bad_path) is None)
+  // 不存在的文件 / 空文件 -> None
+  assert_true(decode_image_file("qrflux_test_missing_image.png") is None)
+  let empty_path = "qrflux_test_empty_image.png"
+  assert_true(write_file_impl(empty_path, Bytes::make(0, 0)) == 0)
+  assert_true(decode_image_file(empty_path) is None)
+  // --decode-image-file 参数解析：正常路径与缺值路径都不崩溃
+  run_cli(["cmd/main", "--decode-image-file", path])
+  run_cli(["cmd/main", "--decode-image-file"])
+}

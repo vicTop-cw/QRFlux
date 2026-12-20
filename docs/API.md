@@ -175,8 +175,9 @@ fn main {
 ## 图片入口解码（像素 → 数据）
 
 - `decode_image_gray(data : Bytes) -> FixedArray[FixedArray[Int32]]?`
-  - 按魔数嗅探 PNG（灰度 bit depth 1/2/4/8、RGB、灰度+Alpha、RGBA，非隔行）与 BMP（24/32bpp、8/1bit 调色板）
+  - 按魔数嗅探 PNG（灰度 1/2/4/8/16-bit、RGB/RGBA 8/16-bit、调色板 PLTE、Adam7 隔行；chunk CRC-32 校验）与 BMP（BI_RGB 1/4/8/16/24/32bpp、BI_BITFIELDS、RLE8/RLE4）
   - 返回灰度像素矩阵（0..255）
+  - CLI 可用 `--decode-image-file <path>` 直接从磁盘读图，绕过 base64 命令行长度限制
 
 - `decode_from_pixels(gray : FixedArray[FixedArray[Int32]]) -> FixedArray[Int32]?`
   - 两级二值化：全局 Otsu → 分块自适应 Otsu（亮度不均/阴影）

@@ -28,8 +28,12 @@ except ImportError as exc:  # pragma: no cover - environment dependent
     print("install with: pip install zxing-cpp Pillow")
     sys.exit(2)
 
-# Files expected to fail decoding on purpose.
-EXPECTED_FAIL = {"qrflux_test_mutated.png"}
+# Files expected to fail decoding on purpose (mutation / error-path fixtures).
+EXPECTED_FAIL = {
+    "qrflux_test_mutated.png",
+    "qrflux_test_empty_image.png",
+    "qrflux_test_large_bad.png",
+}
 
 
 def collect_files():

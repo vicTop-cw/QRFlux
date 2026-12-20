@@ -4,7 +4,7 @@
 ///   - light 3x3 blur (compression / defocus), with a broken-finder control
 ///   - tight quiet zone (0 / 1 module) behavior lock
 ///   - inverted polarity (light-on-dark) behavior lock
-///   - PNG color types 0/2/4/6 + bit depth 1 decode, palette/interlaced reject
+///   - PNG color types 0/2/4/6 + bit depth 1/16, palette(3), Adam7 interlaced
 ///   - PNG ancillary chunk (tEXt) and split IDAT stream
 ///   - corrupted IDAT payload mutation control
 ///
@@ -528,20 +528,27 @@ test "image robustness: png color type 4 gray+alpha decodes" {
 }
 
 ///|
-test "image robustness: png palette color type 3 rejected" {
+test "image robustness: png palette color type 3 decodes" {
   let data = img_bytes([75, 76, 77, 78])
   let gray = ire_small_qr_gray(data)
   let png = ire_build_png(gray, 3, 8, 0, false, false)
-  // Valid PNG structure, unsupported color type -> None.
-  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(png)) is None)
+  ire_png_roundtrip_payload(png, data, "png palette")
 }
 
 ///|
-test "image robustness: png interlaced rejected" {
+test "image robustness: png interlaced gray8 decodes" {
   let data = img_bytes([81, 82, 83, 84])
   let gray = ire_small_qr_gray(data)
-  let png = ire_build_png(gray, 0, 8, 1, false, false)
-  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(png)) is None)
+  let png = ire_build_png_interlaced(gray, 0)
+  ire_png_roundtrip_payload(png, data, "png interlaced gray8")
+}
+
+///|
+test "image robustness: png interlaced rgba decodes" {
+  let data = img_bytes([81, 82, 83, 84])
+  let gray = ire_small_qr_gray(data)
+  let png = ire_build_png_interlaced(gray, 6)
+  ire_png_roundtrip_payload(png, data, "png interlaced rgba")
 }
 
 ///|
@@ -594,4 +601,152 @@ test "image robustness: corrupted IDAT payload rejected (mutation control)" {
         }
       }
   }
+}
+
+///|
+/// Assemble scanline bytes into a complete PNG with valid chunk CRCs.
+fn ire_assemble_png(
+  raw : Array[Int32],
+  width : Int32,
+  height : Int32,
+  color_type : Int32,
+  bit_depth : Int32,
+  interlace : Int32,
+) -> FixedArray[Int32] {
+  let out : Array[Int32] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+  let ihdr : Array[Int32] = []
+  ire_push_be32(ihdr, width)
+  ire_push_be32(ihdr, height)
+  ihdr.push(bit_depth & 0xFF)
+  ihdr.push(color_type & 0xFF)
+  ihdr.push(0)
+  ihdr.push(0)
+  ihdr.push(interlace & 0xFF)
+  ire_append_chunk(out, "IHDR", ihdr)
+  ire_append_chunk(out, "IDAT", ire_zlib_stored(raw))
+  ire_append_chunk(out, "IEND", [])
+  FixedArray::from_array(out)
+}
+
+///|
+/// Build a 16-bit PNG (high byte = low byte = gray value) for color
+/// types 0 (gray), 2 (RGB) and 6 (RGBA).
+fn ire_build_png_16(
+  gray : FixedArray[FixedArray[Int32]],
+  color_type : Int32,
+) -> FixedArray[Int32] {
+  let height = gray.length()
+  let width = gray[0].length()
+  let raw : Array[Int32] = []
+  for y = 0; y < height; y = y + 1 {
+    raw.push(0)
+    for x = 0; x < width; x = x + 1 {
+      let v = gray[y][x] & 0xFF
+      if color_type == 0 {
+        raw.push(v)
+        raw.push(v)
+      } else if color_type == 2 {
+        raw.push(v)
+        raw.push(v)
+        raw.push(v)
+        raw.push(v)
+        raw.push(v)
+        raw.push(v)
+      } else {
+        raw.push(v)
+        raw.push(v)
+        raw.push(v)
+        raw.push(v)
+        raw.push(v)
+        raw.push(v)
+        raw.push(255)
+        raw.push(255)
+      }
+    }
+  }
+  ire_assemble_png(raw, width, height, color_type, 16, 0)
+}
+
+///|
+/// Build an Adam7-interlaced PNG for gray8 (type 0), RGB (2) or RGBA (6).
+fn ire_build_png_interlaced(
+  gray : FixedArray[FixedArray[Int32]],
+  color_type : Int32,
+) -> FixedArray[Int32] {
+  let height = gray.length()
+  let width = gray[0].length()
+  let xs = [0, 4, 0, 2, 0, 1, 0]
+  let ys = [0, 0, 4, 0, 2, 0, 1]
+  let dxs = [8, 8, 4, 4, 2, 2, 1]
+  let dys = [8, 8, 8, 4, 4, 2, 2]
+  let raw : Array[Int32] = []
+  for p = 0; p < 7; p = p + 1 {
+    let x0 = xs[p]
+    let y0 = ys[p]
+    let dx = dxs[p]
+    let dy = dys[p]
+    let pw = if width <= x0 { 0 } else { (width - x0 + dx - 1) / dx }
+    let ph = if height <= y0 { 0 } else { (height - y0 + dy - 1) / dy }
+    if pw == 0 || ph == 0 {
+      continue
+    }
+    for py = 0; py < ph; py = py + 1 {
+      let iy = y0 + py * dy
+      raw.push(0)
+      for px = 0; px < pw; px = px + 1 {
+        let ix = x0 + px * dx
+        let v = gray[iy][ix] & 0xFF
+        if color_type == 0 {
+          raw.push(v)
+        } else if color_type == 2 {
+          raw.push(v)
+          raw.push(v)
+          raw.push(v)
+        } else {
+          raw.push(v)
+          raw.push(v)
+          raw.push(v)
+          raw.push(255)
+        }
+      }
+    }
+  }
+  ire_assemble_png(raw, width, height, color_type, 8, 1)
+}
+
+///|
+test "image robustness: png 16-bit gray decodes" {
+  let data = img_bytes([101, 102, 103, 104])
+  let gray = ire_small_qr_gray(data)
+  let png = ire_build_png_16(gray, 0)
+  ire_png_roundtrip_payload(png, data, "png 16-bit gray")
+}
+
+///|
+test "image robustness: png 16-bit rgb decodes" {
+  let data = img_bytes([105, 106, 107, 108])
+  let gray = ire_small_qr_gray(data)
+  let png = ire_build_png_16(gray, 2)
+  ire_png_roundtrip_payload(png, data, "png 16-bit rgb")
+}
+
+///|
+test "image robustness: png 16-bit rgba decodes" {
+  let data = img_bytes([109, 110, 111, 112])
+  let gray = ire_small_qr_gray(data)
+  let png = ire_build_png_16(gray, 6)
+  ire_png_roundtrip_payload(png, data, "png 16-bit rgba")
+}
+
+///|
+/// Mutation control: flip a byte in the IHDR without fixing its CRC.
+/// CRC validation must reject the chunk before using its fields.
+test "image robustness: png bad chunk CRC rejected (mutation control)" {
+  let data = img_bytes([113, 114, 115, 116])
+  let gray = ire_small_qr_gray(data)
+  let png = ire_build_png(gray, 0, 8, 0, false, false)
+  // Byte 16 is the high byte of IHDR width; flipping it invalidates the
+  // IHDR CRC (which covers type + data).
+  png[16] = (png[16] ^ 0xFF) & 0xFF
+  assert_true(@qr.decode_image_gray(@qr.bytes_of_i32(png)) is None)
 }

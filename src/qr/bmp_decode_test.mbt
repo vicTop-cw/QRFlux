@@ -224,9 +224,9 @@ test "bmp bad signature returns None" {
 }
 
 ///|
-/// Mechanism check: flipping compression to BI_RLE8 must be rejected
-/// (RLE decoding is out of scope and must not be silently mis-decoded).
-test "bmp RLE compression rejected" {
+/// Mechanism check: BI_RLE8 with a non-8bpp bitmap must still be rejected
+/// (invalid bpp/compression pairing must never be mis-decoded).
+test "bmp RLE compression with wrong bpp rejected" {
   let pix : Array[Int32] = [0xFFFFFF]
   let bmp = bmp_build(1, 1, 24, [], pix, false)
   let corrupt = bmp_with_byte(bmp, 30, 1)
@@ -234,9 +234,96 @@ test "bmp RLE compression rejected" {
 }
 
 ///|
-test "bmp 16bpp rejected" {
-  let pix : Array[Int32] = [0xFFFF]
-  let bmp = bmp_build(1, 1, 16, [], pix, false)
+test "bmp 16bpp 555 default roundtrip" {
+  let pix : Array[Int32] = [0x7FFF, 0x0000, 0x0000, 0x7FFF]
+  let bmp = bmp_build_16(2, 2, 0, [], pix, false)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 255)
+  assert_true(gray[0][1] == 0)
+  assert_true(gray[1][0] == 0)
+  assert_true(gray[1][1] == 255)
+}
+
+///|
+test "bmp 16bpp bitfields 565 roundtrip" {
+  let pix : Array[Int32] = [0xFFFF, 0x0000, 0x0000, 0xF800]
+  let bmp = bmp_build_16(2, 2, 3, [0xF800, 0x07E0, 0x001F], pix, false)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 255)
+  assert_true(gray[0][1] == 0)
+  assert_true(gray[1][0] == 0)
+  // pure red -> luma 76
+  assert_true(gray[1][1] == 76)
+}
+
+///|
+test "bmp RLE8 roundtrip" {
+  // 4x2: top row = black,black,white,white; bottom row = all white.
+  // RLE draws bottom-up, so the bottom row is encoded first.
+  let enc : Array[Int32] = [
+    4, 1, 0, 0, // 4 white pixels, end of line
+     2, 0, 2, 1, 0, 0, // 2 black + 2 white, end of line
+     0, 1, // end of bitmap
+  ]
+  let bmp = bmp_build_rle(4, 2, 8, 1, enc)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 0)
+  assert_true(gray[0][1] == 0)
+  assert_true(gray[0][2] == 255)
+  assert_true(gray[0][3] == 255)
+  assert_true(gray[1][0] == 255)
+  assert_true(gray[1][3] == 255)
+}
+
+///|
+test "bmp RLE4 roundtrip" {
+  // 4x2: bottom row all white (0x11 alternates index 1), top row
+  // [white, black, white, black] (0x10 alternates 1,0).
+  let enc : Array[Int32] = [
+    4, 0x11, 0, 0, // bottom row: 4 white pixels
+     4, 0x10, 0, 0, // top row: white, black, white, black
+     0, 1,
+  ]
+  let bmp = bmp_build_rle(4, 2, 4, 2, enc)
+  let gray = match @qr.decode_bmp_gray(bmp) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gray[0][0] == 255)
+  assert_true(gray[0][1] == 0)
+  assert_true(gray[0][2] == 255)
+  assert_true(gray[0][3] == 0)
+  assert_true(gray[1][0] == 255)
+  assert_true(gray[1][3] == 255)
+}
+
+///|
+/// Mutation control: a truncated RLE stream (no EOB, missing second byte)
+/// must return None instead of a partially decoded image.
+test "bmp RLE8 truncated returns None" {
+  let enc : Array[Int32] = [4, 1, 0, 0, 2]
+  let bmp = bmp_build_rle(4, 2, 8, 1, enc)
   assert_true(@qr.decode_bmp_gray(bmp) is None)
 }
 
@@ -245,4 +332,94 @@ test "bmp truncated returns None" {
   let pix : Array[Int32] = [0xFFFFFF, 0x000000, 0xFF0000, 0x00FF00]
   let bmp = bmp_build(2, 2, 24, [], pix, false)
   assert_true(@qr.decode_bmp_gray(bmp_truncated(bmp, 20)) is None)
+}
+
+///|
+/// Build a 16bpp BMP (BI_RGB default 555 or BI_BITFIELDS masks).
+fn bmp_build_16(
+  width : Int32,
+  height : Int32,
+  compression : Int32,
+  masks : Array[Int32],
+  pix16 : Array[Int32],
+  top_down : Bool,
+) -> Bytes {
+  let has_masks = compression == 3 || compression == 6
+  let mask_bytes = if has_masks { 12 } else { 0 }
+  let data_offset = 14 + 40 + mask_bytes
+  let row_len = width * 2
+  let stride = (row_len + 3) / 4 * 4
+  let buf = Buffer()
+  buf.write_byte(b'B')
+  buf.write_byte(b'M')
+  bmp_w32(buf, data_offset + stride * height)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, data_offset)
+  bmp_w32(buf, 40)
+  bmp_w32(buf, width)
+  bmp_w32(buf, if top_down { -height } else { height })
+  bmp_w16(buf, 1)
+  bmp_w16(buf, 16)
+  bmp_w32(buf, compression)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, 0)
+  if has_masks {
+    for i = 0; i < 3; i = i + 1 {
+      bmp_w32(buf, if i < masks.length() { masks[i] } else { 0 })
+    }
+  }
+  for row = 0; row < height; row = row + 1 {
+    let y = if top_down { row } else { height - 1 - row }
+    for x = 0; x < width; x = x + 1 {
+      bmp_w16(buf, pix16[y * width + x])
+    }
+    for p = row_len; p < stride; p = p + 1 {
+      buf.write_byte(b'\x00')
+    }
+  }
+  buf.to_bytes()
+}
+
+///|
+/// Build an RLE8/RLE4 BMP with a 2-entry palette (black, white).
+fn bmp_build_rle(
+  width : Int32,
+  height : Int32,
+  bpp : Int32,
+  compression : Int32,
+  enc : Array[Int32],
+) -> Bytes {
+  let palette : Array[Int32] = [0x000000, 0xFFFFFF]
+  let data_offset = 14 + 40 + palette.length() * 4
+  let buf = Buffer()
+  buf.write_byte(b'B')
+  buf.write_byte(b'M')
+  bmp_w32(buf, data_offset + enc.length())
+  bmp_w32(buf, 0)
+  bmp_w32(buf, data_offset)
+  bmp_w32(buf, 40)
+  bmp_w32(buf, width)
+  bmp_w32(buf, height)
+  bmp_w16(buf, 1)
+  bmp_w16(buf, bpp)
+  bmp_w32(buf, compression)
+  bmp_w32(buf, 0)
+  bmp_w32(buf, enc.length())
+  bmp_w32(buf, 0)
+  bmp_w32(buf, palette.length())
+  bmp_w32(buf, 0)
+  for i = 0; i < palette.length(); i = i + 1 {
+    let c = palette[i]
+    buf.write_byte((c & 0xFF).to_byte())
+    buf.write_byte(((c >> 8) & 0xFF).to_byte())
+    buf.write_byte(((c >> 16) & 0xFF).to_byte())
+    buf.write_byte(b'\x00')
+  }
+  for i = 0; i < enc.length(); i = i + 1 {
+    buf.write_byte((enc[i] & 0xFF).to_byte())
+  }
+  buf.to_bytes()
 }

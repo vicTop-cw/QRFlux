@@ -321,13 +321,14 @@ T0 (Root) - QRFlux 完整项目
 **最终验证结果**：
 - `moon fmt`：通过
 - `moon check`：0 errors，0 warnings
-- `moon test --target js`：1376/1376 通过
+- `moon test --target js`：1408/1408 通过
 - `moon info`：0 errors
 - 交叉验证（V1~V40 全版本全纠错级全模式）：165/165 OK
 - WASM 构建：60895 字节（≈60KB）
 
 **已知限制**：
 - V40 大尺寸 QR（177×177）zxing-cpp 解码器无法解码（非 QRFlux bug，单元测试验证编码正确）
+- 2026-12-20 已修复/收口：PNG 解码补全 palette/16-bit/Adam7/CRC 校验；BMP 补全 16bpp/BI_BITFIELDS/RLE8/RLE4/4bpp；CLI 新增 `--decode-image-file` 绕过 base64 命令行长度限制；反色极性重试已支持；文档与测试数同步至 1408。
 
 ---
 

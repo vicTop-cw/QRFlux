@@ -373,6 +373,40 @@ fn bytes_to_display(bytes : FixedArray[Int32]) -> String {
 }
 
 ///|
+/// Print a payload decoded from an image (exact hex + display line).
+fn print_decoded_image(data : FixedArray[Int32]) -> Unit {
+  println("# decoded from image: " + data.length().to_string() + " bytes")
+  // Exact hex line: image payloads may be binary (dynamic-stream
+  // frames have a binary header), which the display path escapes.
+  let mut hx = ""
+  for i = 0; i < data.length(); i = i + 1 {
+    hx = hx + hex2(data[i])
+  }
+  println("IMAGE_HEX " + hx)
+  println(bytes_to_display(data))
+}
+
+///|
+/// Decode image bytes (PNG/BMP) to the QR payload, or None.
+fn decode_image_payload(data : Bytes) -> FixedArray[Int32]? {
+  let gray = match @qr.decode_image_gray(data) {
+    Some(g) => g
+    None => return None
+  }
+  @qr.decode_from_pixels(gray)
+}
+
+///|
+/// Decode a QR payload from an image file on disk (no CLI length limit).
+fn decode_image_file(path : String) -> FixedArray[Int32]? {
+  let bytes = read_file_impl(path)
+  if bytes.length() == 0 {
+    return None
+  }
+  decode_image_payload(bytes)
+}
+
+///|
 /// Run image decode: base64 PNG (screenshot) -> grayscale pixels ->
 /// decode_from_pixels -> original data. Self-implemented image entry,
 /// zero external image libraries.
@@ -387,23 +421,36 @@ fn run_decode_image(b64 : String) -> Unit {
     Some(g) => g
     None => {
       println(
-        "Error: unsupported or corrupt image (need non-interlaced PNG or uncompressed BMP)",
+        "Error: unsupported or corrupt image (need PNG or uncompressed BMP)",
       )
       return
     }
   }
   match @qr.decode_from_pixels(gray) {
-    Some(data) => {
-      println("# decoded from image: " + data.length().to_string() + " bytes")
-      // Exact hex line: image payloads may be binary (dynamic-stream
-      // frames have a binary header), which the display path escapes.
-      let mut hx = ""
-      for i = 0; i < data.length(); i = i + 1 {
-        hx = hx + hex2(data[i])
-      }
-      println("IMAGE_HEX " + hx)
-      println(bytes_to_display(data))
+    Some(data) => print_decoded_image(data)
+    None => println("Error: no decodable QR code found in image")
+  }
+}
+
+///|
+/// Run image decode from a file path (PNG/BMP), bypassing CLI base64 limits.
+fn run_decode_image_file(path : String) -> Unit {
+  let bytes = read_file_impl(path)
+  if bytes.length() == 0 {
+    println("Error: cannot read image file '" + path + "' (missing or empty)")
+    return
+  }
+  let gray = match @qr.decode_image_gray(bytes) {
+    Some(g) => g
+    None => {
+      println(
+        "Error: unsupported or corrupt image (need PNG or uncompressed BMP)",
+      )
+      return
     }
+  }
+  match @qr.decode_from_pixels(gray) {
+    Some(data) => print_decoded_image(data)
     None => println("Error: no decodable QR code found in image")
   }
 }
@@ -583,6 +630,11 @@ fn print_usage() -> Unit {
   )
   println("    Self-implemented image entry: Otsu + finder locate + resample.")
   println("")
+  println("  moon run cmd/main -- --decode-image-file <path>")
+  println(
+    "    Decode a QR code from a PNG/BMP image file on disk (no CLI length limit).",
+  )
+  println("")
   println("Formats:")
   println("  pbm  - Portable Bitmap ASCII (P1), text output")
   println("  svg  - SVG vector image, text output")
@@ -746,7 +798,9 @@ fn run_cli(args : Array[String]) -> Unit {
   let mut use_decode_dynamic : Bool = false
   let mut hex_data : String = ""
   let mut b64_data : String = ""
+  let mut image_file : String = ""
   let mut use_decode_image : Bool = false
+  let mut use_decode_image_file : Bool = false
   let mut frame_size : Int32 = 500
   let mut i = 1
   while i < args.length() {
@@ -801,6 +855,14 @@ fn run_cli(args : Array[String]) -> Unit {
       }
       b64_data = args[i]
       use_decode_image = true
+    } else if a == "--decode-image-file" {
+      i = i + 1
+      if i >= args.length() {
+        println("Error: --decode-image-file requires a value")
+        return
+      }
+      image_file = args[i]
+      use_decode_image_file = true
     } else if a == "--hex" {
       i = i + 1
       if i >= args.length() {
@@ -837,6 +899,10 @@ fn run_cli(args : Array[String]) -> Unit {
     i = i + 1
   }
   // Decode modes (don't require --text, use --hex instead)
+  if use_decode_image_file {
+    run_decode_image_file(image_file)
+    return
+  }
   if use_decode_image {
     run_decode_image(b64_data)
     return

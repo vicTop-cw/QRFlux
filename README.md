@@ -5,7 +5,7 @@
 [![Made with MoonBit](https://img.shields.io/badge/MoonBit-0.1.20261104-blue)](https://www.moonbitlang.com)
 [![Version](https://img.shields.io/badge/version-0.2.0-blue)](./CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1353%2F1353-brightgreen)](./src)
+[![Tests](https://img.shields.io/badge/tests-1408%2F1408-brightgreen)](./src)
 [![Cross-validation](https://img.shields.io/badge/zxing--cpp-165%2F165-brightgreen)](./scripts)
 
 **QRFlux** 用纯 MoonBit 实现了完整的二维码无损文件传输链路：**压缩选档 → 二进制分片 → 动态 QR 码流 → 扫码重组 → 无损还原验证**。零三方依赖——QR 编码器、GF(256) 域运算、Reed-Solomon ECC、LT 喷泉码全部自研。
@@ -14,7 +14,7 @@
 
 ## 当前状态
 
-48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1353/1353 测试全绿，165/165 交叉验证通过**（2026-11-15 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
+48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1408/1408 测试全绿，165/165 交叉验证通过 + zxing-cpp PNG 交叉验证 13/13**（2026-12-20 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
 
 ## 能力清单
 
@@ -27,8 +27,8 @@
 | **反色极性重试（深底浅码截图）** | ✅ |
 | **动态码流忠实图像 E2E（帧 PNG → 解码 → 重组）** | ✅ |
 | **透视校正（斜拍，homography + alignment pattern）** | ✅ V2+ |
-| **PNG 文件解码（灰度/RGB/RGBA，自研 chunk + 反 filter）** | ✅ |
-| **BMP 文件解码（24/32bpp + 8/1bit 调色板，自研）** | ✅ |
+| **PNG 文件解码（灰度 1/2/4/8/16-bit、RGB/RGBA、调色板、Adam7 隔行，chunk CRC 校验）** | ✅ |
+| **BMP 文件解码（BI_RGB 1/4/8/16/24/32bpp、BI_BITFIELDS、RLE8/RLE4，自研）** | ✅ |
 | 静态管线（压缩 + 打包 + 编解码） | ✅ |
 | 动态码流（分片 + LT 喷泉码 + 乱序 + 丢帧恢复） | ✅ |
 | 图片生成（PBM / SVG / PNG bit_depth=1） | ✅ |
@@ -58,7 +58,9 @@ RGB、灰度+Alpha、RGBA（8 位）；chunk 解析、反 filter（5 种）、�
 zlib 解压复用 MoonBit 标准库。CLI 可直接解码截图：
 
 ```sh
-# PowerShell: 把 PNG 截图转 base64 交给自研解码器
+# 推荐：直接读磁盘图片（PNG/BMP，无 base64 命令行长度上限）
+moon run cmd/main -- --decode-image-file shot.png
+# 或 PowerShell: 把 PNG 转 base64 交给解码器（小图适用）
 $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("shot.png"))
 moon run cmd/main -- --decode-image-b64 $b64
 ```
@@ -87,11 +89,11 @@ fallback；外部图像库不再在主路径上。
 |---|---|---|
 | moon fmt --check | 通过 | `moon fmt --check` |
 | moon check | 0 errors, 0 warnings | `moon check` |
-| moon test --target js | **1353/1353** | `moon test --target js` |
+| moon test --target js | **1408/1408** | `moon test --target js` |
 | 交叉验证（zxing-cpp，V1~V40 全版本全纠错级全模式） | **165/165 OK** | `moon run cmd/main > batch.txt && python scripts/verify_qr.py batch.txt` |
 | WASM（release） | 56968 字节（≈56KB） | `moon build --target wasm --release` |
 
-### 测试覆盖分类（1353 个测试）
+### 测试覆盖分类（1408 个测试）
 
 | 类别 | 数量 | 覆盖内容 |
 |------|------|----------|
@@ -184,6 +186,7 @@ reports/        任务汇报归档
 - 零三方依赖：不添加 `moon.mod` 外部依赖，所有核心算法自研。
 - 彩色 QR 码方案见 `docs/COLOR_QR_DESIGN.md`（非标准，4 色 2bits/module，已实现无损编解码 + RGB 识别 + SVG/PPM 图片生成，需专用解码器）。
 - 已知限制：V40 大尺寸 QR（177×177）部分第三方解码器存在解码限制（非 QRFlux 编码错误，单元测试验证编码正确，自研解码器可正常还原）。
-- CLI 图片传参受命令行长度限制（base64 ≈28KB）：大图 / 强噪声截图需先缩放或裁剪 QR 区域（超限会明确报错）。
+- CLI 图片传参受命令行长度限制（base64 ≈28KB）；大图请改用 `--decode-image-file <path>` 直接读磁盘 PNG/BMP，无命令行长度上限。
+- PNG 解码完整支持灰度（1/2/4/8/16-bit）、RGB/RGBA（8/16-bit）、调色板（PLTE）、Adam7 隔行，并校验 chunk CRC；BMP 解码支持 BI_RGB 1/4/8/16/24/32bpp、BI_BITFIELDS 与 RLE8/RLE4（仅 PNG-inside-BMP、OS/2 核心头等非主流格式仍拒收）。
 - 图像入口解码：仿射模型覆盖缩放 / 平移 / 90° 倍数旋转，**V2+ 追加透视校正**（alignment pattern 锚定 homography）；V1 无 alignment pattern，仅仿射。
 - 前端图像解码经本地 server 转发给 CLI（浏览器内引擎的 js 后端长输入仍有构建上下文问题，未启用）。

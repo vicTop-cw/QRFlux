@@ -600,6 +600,8 @@ moon run cmd/main -- --text "Test" --format png | tail -1 | base64 -d > out.png
 
 `tail -1` 跳过头行（`# version=...`），`base64 -d` 将 base64 还原为二进制 PNG。
 
+也可直接用 `--output out.png` 落盘；接收端大图推荐 `--decode-image-file shot.png`，不受命令行 base64 长度限制。
+
 **Q6：动态码流的帧可以乱序解码吗？**
 
 可以。`reassemble_frames` 根据帧头中的 `current_frame` / `total_frames` 自动排序，不依赖输入顺序。但需要收到所有帧才能完整重组。
@@ -620,4 +622,8 @@ moon run cmd/main -- --text "Test" --format png | tail -1 | base64 -d > out.png
 
 3. **彩色 QR 兼容性**：彩色 QR（4 色 2bits/module）为非标准方案，需专用解码器（`ColorQREncoder::decode` / `decode_color_from_rgb`），标准扫码 App 无法识别。颜色识别受光照、白平衡影响，建议在可控光照环境下使用。
 
-4. **PNG 输出**：CLI 的 PNG 输出为 base64 编码文本，需手动 `| base64 -d > out.png` 还原为二进制文件，无法直接重定向。
+4. **PNG 输出**：stdout 模式下 CLI 的 PNG 输出为 base64 编码文本（需 `| base64 -d > out.png`）；也可用 `--output <file>` 直接落盘。接收端大图推荐 `--decode-image-file <path>`，不受命令行 base64 长度限制。
+
+5. **BMP 解码边界**：支持 BI_RGB 1/4/8/16/24/32bpp、BI_BITFIELDS（16/32bpp）、BI_RLE8/BI_RLE4 与 bottom-up/top-down；仅 PNG-inside-BMP、OS/2 核心头（header<40）等非主流格式仍拒收。
+
+6. **几何边界**：V1 无 alignment pattern 仅仿射（强透视需 V2+）；极端光照/重度模糊仍可能解码失败。
