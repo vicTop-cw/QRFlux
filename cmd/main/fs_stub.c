@@ -1,5 +1,6 @@
 #include <moonbit.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -8,6 +9,7 @@
 #else
   #include <sys/stat.h>
   #include <errno.h>
+  #include <dirent.h>
   #define PLATFORM_WINDOWS 0
 #endif
 
@@ -161,4 +163,92 @@ int32_t moonbit_delete_file(moonbit_bytes_t path) {
   }
   return -2;
 #endif
+}
+
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moonbit_list_dir(moonbit_bytes_t path) {
+  int32_t path_len = Moonbit_array_length(path);
+  if (path_len <= 0 || path_len >= 1024) {
+    return moonbit_alloc_bytes(0);
+  }
+  for (int32_t i = 0; i < path_len; i++) {
+    if (path[i] == 0) {
+      return moonbit_alloc_bytes(0);
+    }
+  }
+  char path_buf[1024];
+  memcpy(path_buf, path, path_len);
+  path_buf[path_len] = '\0';
+  size_t cap = 256;
+  size_t len = 0;
+  char *out = (char *)malloc(cap);
+  if (!out) {
+    return moonbit_alloc_bytes(0);
+  }
+#ifdef _WIN32
+  char pat[1100];
+  snprintf(pat, sizeof(pat), "%s\\*", path_buf);
+  WIN32_FIND_DATAA fd;
+  HANDLE h = FindFirstFileA(pat, &fd);
+  if (h == INVALID_HANDLE_VALUE) {
+    free(out);
+    return moonbit_alloc_bytes(0);
+  }
+  do {
+    if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) {
+      continue;
+    }
+    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+      continue;
+    }
+    size_t nlen = strlen(fd.cFileName);
+    while (len + nlen + 2 > cap) {
+      cap *= 2;
+      char *grown = (char *)realloc(out, cap);
+      if (!grown) {
+        free(out);
+        FindClose(h);
+        return moonbit_alloc_bytes(0);
+      }
+      out = grown;
+    }
+    memcpy(out + len, fd.cFileName, nlen);
+    len += nlen;
+    out[len++] = '\n';
+  } while (FindNextFileA(h, &fd));
+  FindClose(h);
+#else
+  DIR *d = opendir(path_buf);
+  if (!d) {
+    free(out);
+    return moonbit_alloc_bytes(0);
+  }
+  struct dirent *ent;
+  while ((ent = readdir(d)) != NULL) {
+    if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) {
+      continue;
+    }
+    size_t nlen = strlen(ent->d_name);
+    while (len + nlen + 2 > cap) {
+      cap *= 2;
+      char *grown = (char *)realloc(out, cap);
+      if (!grown) {
+        free(out);
+        closedir(d);
+        return moonbit_alloc_bytes(0);
+      }
+      out = grown;
+    }
+    memcpy(out + len, ent->d_name, nlen);
+    len += nlen;
+    out[len++] = '\n';
+  }
+  closedir(d);
+#endif
+  moonbit_bytes_t res = moonbit_alloc_bytes((int32_t)len);
+  if (res && len > 0) {
+    memcpy(res, out, len);
+  }
+  free(out);
+  return res;
 }

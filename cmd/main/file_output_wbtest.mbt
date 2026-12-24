@@ -716,3 +716,71 @@ test "file_output: decode image file large png" {
   run_cli(["cmd/main", "--decode-image-file", path])
   run_cli(["cmd/main", "--decode-image-file"])
 }
+
+///|
+/// 测试 32：--file 二进制输入：任意字节落盘 → 读回 → 编码数据一致；
+/// 与 --text 冲突 / 缺文件 / 缺值路径不崩溃。
+test "file_output: file encode input binary" {
+  let data = gen_random(64)
+  data[0] = 0x00
+  data[1] = 0xFF
+  let path = "qrflux_test_input.bin"
+  assert_true(write_file_impl(path, png_to_bytes(data)) == 0)
+  let read_back = read_file_impl(path)
+  let converted = input_bytes_to_i32(read_back)
+  assert_true(converted.length() == data.length())
+  for i = 0; i < data.length(); i = i + 1 {
+    assert_true(converted[i] == data[i])
+  }
+  run_cli([
+    "cmd/main", "--file", path, "--encode-static", "--format", "hex", "--ecl", "L",
+  ])
+  run_cli(["cmd/main", "--file", path, "--text", "x"])
+  run_cli(["cmd/main", "--file", "qrflux_test_missing_input.bin"])
+  run_cli(["cmd/main", "--file"])
+}
+
+///|
+/// 测试 33：--decode-image-dir 动态多帧目录批量解码 → 重组；
+/// 附缺目录 / 非图片文件忽略 / 坏帧变异对照。
+test "file_output: decode image dir dynamic frames" {
+  let data = gen_random(100)
+  let frames = @qr.split_into_frames(data, 50)
+  let total = frames.length()
+  assert_true(total >= 2)
+  let dir = "qrflux_test_frames_dir"
+  let _ = mkdir_impl(dir)
+  for i = 0; i < total; i = i + 1 {
+    let qr = @qr.encode_binary(frames[i], @qr.ecc_medium(), 1)
+    let path = dir + "/frame_" + frame_num_str(i) + ".png"
+    assert_true(write_file_impl(path, png_to_bytes(@qr.to_png(qr, 10, 4))) == 0)
+  }
+  let note = dir + "/note.txt"
+  assert_true(write_file_impl(note, @utf8.encode("ignore me")) == 0)
+  match decode_image_dir(dir) {
+    Some(pair) => {
+      let decoded = pair.0
+      let frame_count = pair.1
+      assert_true(frame_count == total)
+      assert_true(decoded.length() == data.length())
+      for i = 0; i < data.length(); i = i + 1 {
+        assert_true(decoded[i] == data[i])
+      }
+    }
+    None => assert_true(false)
+  }
+  assert_true(decode_image_dir("qrflux_test_no_such_dir") is None)
+  run_cli(["cmd/main", "--decode-image-dir", dir])
+  run_cli(["cmd/main", "--decode-image-dir"])
+  // 变异对照：改坏第 0 帧 PNG 签名 -> 解码必须失败
+  let bad_png = @qr.to_png(
+    @qr.encode_binary(frames[0], @qr.ecc_medium(), 1),
+    10,
+    4,
+  )
+  bad_png[0] = 0x00
+  assert_true(
+    write_file_impl(dir + "/frame_000.png", png_to_bytes(bad_png)) == 0,
+  )
+  assert_true(decode_image_dir(dir) is None)
+}

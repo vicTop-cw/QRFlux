@@ -71,3 +71,28 @@ fn delete_file_impl(path : String) -> Int32 {
   }
   c_delete_file(@utf8.encode(path))
 }
+
+///|
+#cfg(target="native")
+#borrow(path)
+extern "C" fn c_list_dir(path : Bytes) -> Bytes = "moonbit_list_dir"
+
+///|
+#cfg(target="native")
+fn list_dir_impl(path : String) -> Array[String] {
+  if !validate_path(path) {
+    return []
+  }
+  let raw = @utf8.decode(c_list_dir(@utf8.encode(path))) catch { _ => "" }
+  let out : Array[String] = []
+  if raw.length() == 0 {
+    return out
+  }
+  for part in raw.split("\n") {
+    let s = part.to_owned()
+    if s.length() > 0 {
+      out.push(s)
+    }
+  }
+  out
+}

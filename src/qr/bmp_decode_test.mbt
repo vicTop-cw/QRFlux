@@ -640,3 +640,92 @@ test "bmp malformed headers rejected (mutation controls)" {
   let rle_ok = bmp_build_rle(4, 1, 8, 1, [4, 1, 0, 0, 0, 1])
   assert_true(@qr.decode_bmp_gray(bmp_with_byte(rle_ok, 10, 0xFF)) is None)
 }
+
+///|
+/// Return a copy of an RLE BMP with height negated (top-down).
+fn bmp_neg_height(bmp : Bytes, height : Int32) -> Bytes {
+  let neg = -height
+  let a = bmp_with_byte(bmp, 22, neg & 0xFF)
+  let b = bmp_with_byte(a, 23, (neg >> 8) & 0xFF)
+  let c = bmp_with_byte(b, 24, (neg >> 16) & 0xFF)
+  bmp_with_byte(c, 25, (neg >> 24) & 0xFF)
+}
+
+///|
+/// Palette index >= palette_count must fall back to white (255) on every
+/// decoding path (BI_RGB 1/4/8bpp and RLE8/RLE4 run/absolute).
+test "bmp palette out-of-range falls back to 255" {
+  // 8bpp BI_RGB: ColorsUsed=1 but pixel index 1 is used.
+  let bmp8 = bmp_build(2, 1, 8, [0x000000, 0xFFFFFF], [0, 1], false)
+  let g8 = match @qr.decode_bmp_gray(bmp_with_byte(bmp8, 46, 1)) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(g8[0][0] == 0)
+  assert_true(g8[0][1] == 255)
+  // 4bpp BI_RGB
+  let bmp4 = bmp_build(4, 1, 4, [0x000000, 0xFFFFFF], [0, 1, 0, 1], false)
+  let g4 = match @qr.decode_bmp_gray(bmp_with_byte(bmp4, 46, 1)) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(g4[0][0] == 0)
+  assert_true(g4[0][1] == 255)
+  assert_true(g4[0][2] == 0)
+  assert_true(g4[0][3] == 255)
+  // 1bpp mono BI_RGB
+  let bmp1 = bmp_build(2, 1, 1, [0x000000, 0xFFFFFF], [0, 1], false)
+  let g1 = match @qr.decode_bmp_gray(bmp_with_byte(bmp1, 46, 1)) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(g1[0][0] == 0)
+  assert_true(g1[0][1] == 255)
+  // RLE8 run path
+  let rle8 = bmp_build_rle(2, 1, 8, 1, [2, 1, 0, 0, 0, 1])
+  let gr8 = match @qr.decode_bmp_gray(bmp_with_byte(rle8, 46, 1)) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(gr8[0][0] == 255)
+  assert_true(gr8[0][1] == 255)
+  // RLE8 absolute path (3 pixels, odd pad byte)
+  let rle8a = bmp_build_rle(3, 1, 8, 1, [0, 3, 1, 1, 1, 0, 0, 0, 0, 1])
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(rle8a, 46, 1)) is Some(_))
+  // RLE4 absolute path (3 pixels, 2 packed bytes)
+  let rle4a = bmp_build_rle(3, 1, 4, 2, [0, 3, 0x11, 0x11, 0, 0, 0, 1])
+  assert_true(@qr.decode_bmp_gray(bmp_with_byte(rle4a, 46, 1)) is Some(_))
+}
+
+///|
+/// Top-down (negative height) RLE decoding for run and absolute paths.
+test "bmp RLE top-down negative height paths" {
+  let rle8 = bmp_build_rle(2, 1, 8, 1, [2, 1, 0, 0, 0, 1])
+  let g8 = match @qr.decode_bmp_gray(bmp_neg_height(rle8, 1)) {
+    Some(g) => g
+    None => {
+      assert_true(false)
+      return
+    }
+  }
+  assert_true(g8[0][0] == 255)
+  assert_true(g8[0][1] == 255)
+  let rle8a = bmp_build_rle(4, 1, 8, 1, [0, 3, 1, 0, 1, 0, 1, 0, 0, 0, 0, 1])
+  assert_true(@qr.decode_bmp_gray(bmp_neg_height(rle8a, 1)) is Some(_))
+  let rle4a = bmp_build_rle(6, 1, 4, 2, [
+    0, 5, 0x10, 0x00, 0x10, 0, 1, 0x10, 0, 0, 0, 1,
+  ])
+  assert_true(@qr.decode_bmp_gray(bmp_neg_height(rle4a, 1)) is Some(_))
+}

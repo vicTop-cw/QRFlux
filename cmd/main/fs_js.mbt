@@ -103,3 +103,35 @@ fn delete_file_impl(path : String) -> Int32 {
   }
   js_delete_file(path)
 }
+
+///|
+#cfg(target="js")
+extern "js" fn js_list_dir(path : String) -> String =
+  #| (path) => {
+  #|   try {
+  #|     const fs = process.getBuiltinModule ? process.getBuiltinModule('node:fs') : require('node:fs');
+  #|     return fs.readdirSync(path).map(String).sort().join('\n');
+  #|   } catch (e) {
+  #|     return '';
+  #|   }
+  #| }
+
+///|
+#cfg(target="js")
+fn list_dir_impl(path : String) -> Array[String] {
+  if !validate_path(path) {
+    return []
+  }
+  let raw = js_list_dir(path)
+  let out : Array[String] = []
+  if raw.length() == 0 {
+    return out
+  }
+  for part in raw.split("\n") {
+    let s = part.to_owned()
+    if s.length() > 0 {
+      out.push(s)
+    }
+  }
+  out
+}

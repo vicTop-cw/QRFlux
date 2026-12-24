@@ -55,6 +55,15 @@ test "wb find_alignment_point tiny radius and zero denominator" {
     bits[y] = FixedArray::make(2, false)
   }
   assert_true(find_alignment_point(bits, 0.0, 0.0, 0.5) is None)
+  // Search window clamps to zero at the top-left border.
+  let bits4 : FixedArray[FixedArray[Bool]] = FixedArray::make(
+    4,
+    FixedArray::make(4, false),
+  )
+  for y = 0; y < 4; y = y + 1 {
+    bits4[y] = FixedArray::make(4, false)
+  }
+  assert_true(find_alignment_point(bits4, 0.0, 0.0, 2.0) is None)
   // h[6] = -2 makes den = h[6]*u + 1 == 0 at u = 0.5 (first module).
   let h : FixedArray[Double] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -2.0, 0.0]
   let mat = sample_matrix_homography(bits, h, 2)

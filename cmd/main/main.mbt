@@ -456,6 +456,80 @@ fn run_decode_image_file(path : String) -> Unit {
 }
 
 ///|
+/// Convert raw bytes to FixedArray[Int32] (each 0..255) for the encoders.
+fn input_bytes_to_i32(bytes : Bytes) -> FixedArray[Int32] {
+  let n = bytes.length()
+  let out = FixedArray::make(n, 0)
+  for i = 0; i < n; i = i + 1 {
+    out[i] = bytes[i].to_int() & 0xFF
+  }
+  out
+}
+
+///|
+/// Decode all PNG/BMP frame images in a directory (sorted by name) and
+/// reassemble them. Returns (payload, frame_count) or None.
+fn decode_image_dir(dir : String) -> (FixedArray[Int32], Int32)? {
+  let names = list_dir_impl(dir)
+  if names.length() == 0 {
+    return None
+  }
+  let frames : Array[FixedArray[Int32]] = []
+  for name in names {
+    let low = name.to_lower()
+    if !(low.has_suffix(".png") || low.has_suffix(".bmp")) {
+      continue
+    }
+    let bytes = read_file_impl(dir + "/" + name)
+    if bytes.length() == 0 {
+      return None
+    }
+    let payload = match decode_image_payload(bytes) {
+      Some(p) => p
+      None => return None
+    }
+    frames.push(payload)
+  }
+  if frames.length() == 0 {
+    return None
+  }
+  match @qr.reassemble_frames(frames) {
+    Some(data) => Some((data, frames.length()))
+    None => None
+  }
+}
+
+///|
+/// Run dynamic multi-frame directory decode and print reassembled payload.
+fn run_decode_image_dir(dir : String) -> Unit {
+  match decode_image_dir(dir) {
+    None =>
+      println(
+        "Error: failed to decode/reassemble frame images in '" +
+        dir +
+        "' (missing files, non-PNG/BMP, non-QR, or bad frames)",
+      )
+    Some(pair) => {
+      let data = pair.0
+      let frame_count = pair.1
+      println(
+        "# decoded from image dir: " +
+        data.length().to_string() +
+        " bytes, " +
+        frame_count.to_string() +
+        " frames",
+      )
+      let mut hx = ""
+      for i = 0; i < data.length(); i = i + 1 {
+        hx = hx + hex2(data[i])
+      }
+      println("REASSEMBLED_HEX " + hx)
+      println(bytes_to_display(data))
+    }
+  }
+}
+
+///|
 /// Run static decode: hex (packaged bytes) -> decode_static -> original data.
 fn run_decode_static(hex : String) -> Unit {
   match hex_to_bytes(hex) {
@@ -598,7 +672,10 @@ fn print_usage() -> Unit {
   println("  moon run cmd/main -- --text \"Hello\" --ecl M --format pbm")
   println("    Generate a single QR image. Options:")
   println(
-    "      --text <string>      text to encode (UTF-8, required for encode)",
+    "      --text <string>      text to encode (UTF-8; required unless --file)",
+  )
+  println(
+    "      --file <path>        read raw bytes from file to encode (binary-safe)",
   )
   println("      --ecl <L|M|Q|H>      error correction level (default M)")
   println("      --format <pbm|svg|png|hex>  output format (default pbm)")
@@ -634,6 +711,12 @@ fn print_usage() -> Unit {
   println(
     "    Decode a QR code from a PNG/BMP image file on disk (no CLI length limit).",
   )
+  println("")
+  println("  moon run cmd/main -- --decode-image-dir <dir>")
+  println(
+    "    Decode dynamic-stream frame images (PNG/BMP, sorted by name) from a directory",
+  )
+  println("    and reassemble into REASSEMBLED_HEX.")
   println("")
   println("Formats:")
   println("  pbm  - Portable Bitmap ASCII (P1), text output")
@@ -799,8 +882,12 @@ fn run_cli(args : Array[String]) -> Unit {
   let mut hex_data : String = ""
   let mut b64_data : String = ""
   let mut image_file : String = ""
+  let mut image_dir : String = ""
+  let mut file_path : String = ""
+  let mut has_file : Bool = false
   let mut use_decode_image : Bool = false
   let mut use_decode_image_file : Bool = false
+  let mut use_decode_image_dir : Bool = false
   let mut frame_size : Int32 = 500
   let mut i = 1
   while i < args.length() {
@@ -813,6 +900,14 @@ fn run_cli(args : Array[String]) -> Unit {
       }
       text = args[i]
       has_text = true
+    } else if a == "--file" {
+      i = i + 1
+      if i >= args.length() {
+        println("Error: --file requires a value")
+        return
+      }
+      file_path = args[i]
+      has_file = true
     } else if a == "--ecl" {
       i = i + 1
       if i >= args.length() {
@@ -863,6 +958,14 @@ fn run_cli(args : Array[String]) -> Unit {
       }
       image_file = args[i]
       use_decode_image_file = true
+    } else if a == "--decode-image-dir" {
+      i = i + 1
+      if i >= args.length() {
+        println("Error: --decode-image-dir requires a value")
+        return
+      }
+      image_dir = args[i]
+      use_decode_image_dir = true
     } else if a == "--hex" {
       i = i + 1
       if i >= args.length() {
@@ -899,6 +1002,10 @@ fn run_cli(args : Array[String]) -> Unit {
     i = i + 1
   }
   // Decode modes (don't require --text, use --hex instead)
+  if use_decode_image_dir {
+    run_decode_image_dir(image_dir)
+    return
+  }
   if use_decode_image_file {
     run_decode_image_file(image_file)
     return
@@ -923,13 +1030,28 @@ fn run_cli(args : Array[String]) -> Unit {
     run_decode_dynamic(hex_data)
     return
   }
-  if !has_text {
-    println("Error: --text is required")
+  if has_file && has_text {
+    println("Error: --text and --file cannot be combined")
+    return
+  }
+  if !has_text && !has_file {
+    println("Error: --text or --file is required")
     println("")
     print_usage()
     return
   }
-  let data = utf8_to_bytes(text)
+  let data = if has_file {
+    let bytes = read_file_impl(file_path)
+    if bytes.length() == 0 {
+      println(
+        "Error: cannot read input file '" + file_path + "' (missing or empty)",
+      )
+      return
+    }
+    input_bytes_to_i32(bytes)
+  } else {
+    utf8_to_bytes(text)
+  }
   let level = ecl_from_name(ecl)
   if use_dynamic {
     // Dynamic stream pipeline: split into frames, one QR per frame.

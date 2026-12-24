@@ -5,7 +5,7 @@
 [![Made with MoonBit](https://img.shields.io/badge/MoonBit-0.1.20261104-blue)](https://www.moonbitlang.com)
 [![Version](https://img.shields.io/badge/version-0.2.0-blue)](./CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1445%2F1445-brightgreen)](./src)
+[![Tests](https://img.shields.io/badge/tests-1460%2F1460-brightgreen)](./src)
 [![Cross-validation](https://img.shields.io/badge/zxing--cpp-165%2F165-brightgreen)](./scripts)
 
 **QRFlux** 用纯 MoonBit 实现了完整的二维码无损文件传输链路：**压缩选档 → 二进制分片 → 动态 QR 码流 → 扫码重组 → 无损还原验证**。零三方依赖——QR 编码器、GF(256) 域运算、Reed-Solomon ECC、LT 喷泉码全部自研。
@@ -14,7 +14,7 @@
 
 ## 当前状态
 
-48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1445/1445 测试全绿，165/165 交叉验证通过 + zxing-cpp PNG 交叉验证 14/14**（2026-12-20 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
+48 轮迭代 + 图像入口（T0.5）与多格式（T0.6）交付后项目可发布。**1460/1460 测试全绿，165/165 交叉验证通过 + zxing-cpp PNG 交叉验证 14/14，src/qr 点覆盖 2128/2147 (99.1%)**（2026-12-20 本机实测）。详细用法见 [USAGE.md](USAGE.md)。
 
 ## 能力清单
 
@@ -89,23 +89,21 @@ fallback；外部图像库不再在主路径上。
 |---|---|---|
 | moon fmt --check | 通过 | `moon fmt --check` |
 | moon check | 0 errors, 0 warnings | `moon check` |
-| moon test --target js | **1445/1445** | `moon test --target js` |
+| moon test --target js | **1460/1460** | `moon test --target js` |
 | 交叉验证（zxing-cpp，V1~V40 全版本全纠错级全模式） | **165/165 OK** | `moon run cmd/main > batch.txt && python scripts/verify_qr.py batch.txt` |
 | WASM（release） | 56968 字节（≈56KB） | `moon build --target wasm --release` |
 
-### 测试覆盖分类（1445 个测试）
+### 测试覆盖概览（`moon test --target js` 共 1460 项）
 
-| 类别 | 数量 | 覆盖内容 |
-|------|------|----------|
-| 无损传输闭环 | 110 | 系统级 35 + 深度 31 + 压力 44 |
-| 核心基础模块 | 74 | GF256 域运算 18 + bits 位流 15 + segment 分段 15 + tables 常量表 14 + 图片内容 12 |
-| 白盒测试 | 62 | decoder 内部 28 + qrcode 内部 20 + mask 选择 8 + PNG IDAT 6 |
-| 变异对照 | 21 | RS 纠错 5 + mask 3 + CRC 3 + RLE 3 + 交错 2 + 解码 3 + 喷泉码 2 |
-| 彩色 QR 边界 | 23 | 颜色工厂 3 + 双射 3 + to_rgb 4 + from_rgb 3 + 编解码 4 + 图片 3 + 错误 1 + RGB 往返 1 + 尺寸 1 |
-| 薄弱点打磨 | 184 | 错误分支 15 + 边界 12 + CLI 36 + web demo 8 + 内部辅助 11 + 集成 10 + 第二批 21 + 十二轮 227 + 第二轮十二轮 231 |
-| 多段/管线/解码 | 153 | 多段编码 12 + 图片参数 15 + integrate 10 + 静态管线组合 18 + fountain 15 + 解码器白盒 20 + ECC 边界 18 + stream 边界 15 + decoder 鲁棒性 12 + debug_codewords 6 + web 动态 12 + Forney 回归 15 + 大版本 ECC 18 |
-| Forney 修复 | 1 | RS Forney 算法 bug 修复（pos≠0 时纠错值全错 → 正确） |
-| **图像入口解码** | **26** | 二值化 3 + finder 扫描 3 + 旋转 1 + 重采样 2 + 灰度图 E2E 12 + 退化/变异 5 |
+| 范围 | 覆盖内容 |
+|------|----------|
+| 编码器 / 解码器核心 | V1~V40 全版本全纠错级、RS ECC（含 Forney 回归）、mask、GF256、位流/分段、V1~V39 zxing-cpp 交叉验证 165/165 |
+| 图像入口与格式 | PNG（全颜色类型/位深/Adam7/CRC/5 种过滤器）、BMP（BI_RGB/BI_BITFIELDS/RLE8/RLE4）、反色/自适应/透视/缩放/噪声/模糊 |
+| 协议与管线 | 静态压缩打包、动态分片 + LT 喷泉码 + 重组、无损传输深度/压力 |
+| CLI / Web / 白盒 | 参数边界、--output 落盘、--file / --decode-image-file / --decode-image-dir、web/wasm 导出、几何退化与畸形 bitstream 白盒 |
+| 变异对照 | 坏 CRC/坏签名/截断/错形状/擦除 finder/坏帧等预期失败锁 |
+
+> src/qr 点覆盖：2128/2147（99.1%；`moon test -p src/qr --enable-coverage && moon coverage report -f summary -p src/qr`）。
 
 > 另修复 mask 选择 bug：`bestpenalty=1<<31` 溢出导致 mask 恒为 0，修复为 `0x7FFFFFFF`。
 
@@ -173,7 +171,7 @@ WASM 绑定提供以下接口可直接在网页中调用：
 src/qr/         编码器/解码器核心（qrcode.mbt / gf256.mbt / segment.mbt / decoder.mbt / fountain.mbt / ...）
 cmd/main/       CLI 入口（编解码双向闭环、批量输出矩阵供验证）
 scripts/        交叉验证脚本（verify_qr.py / verify_static.py / verify_dynamic.py / ...）
-web/            前端编解码 UI（server.js + index.html + camera.html + demo.html）
+web/            前端编解码 UI（server.js + index.html + camera.html）
 docs/           设计文档（API.md / COLOR_QR_DESIGN.md）
 competition/    项目申报书
 memory/         记忆沉淀日志

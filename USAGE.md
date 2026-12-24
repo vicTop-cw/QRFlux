@@ -42,7 +42,9 @@ CLI 入口位于 `cmd/main/main.mbt`，通过 `moon run cmd/main -- <参数>` �
 
 | 参数 | 取值 | 默认 | 说明 |
 |------|------|------|------|
-| `--text <string>` | 任意 UTF-8 文本 | 无 | 要编码的文本（编码模式必需） |
+| `--text <string>` | 任意 UTF-8 文本 | 无 | 要编码的文本（编码模式必需，与 `--file` 二选一） |
+| `--file <path>` | 文件路径 | 无 | 读取原始字节编码（二进制安全，与 `--text` 互斥） |
+| `--output <file\|dir>` | 路径 | stdout | 单图写入文件，动态模式写入目录（自动建目录） |
 | `--ecl <L\|M\|Q\|H>` | L / M / Q / H | M | 纠错级别 |
 | `--format <pbm\|svg\|png\|hex>` | pbm / svg / png / hex | pbm | 输出格式 |
 | `--encode-static` | 标志 | 关 | 启用静态管线（压缩 + 打包头） |
@@ -51,6 +53,9 @@ CLI 入口位于 `cmd/main/main.mbt`，通过 `moon run cmd/main -- <参数>` �
 | `--decode-static` | 标志 | 关 | 静态解码模式（需配合 `--hex`） |
 | `--decode-dynamic` | 标志 | 关 | 动态解码模式（需配合 `--hex`） |
 | `--hex <hex_string>` | 十六进制字符串 | 无 | 解码模式的输入数据 |
+| `--decode-image-b64 <b64>` | base64 图片 | 无 | 图片解码（PNG/BMP；小图快捷，受命令行长度限制） |
+| `--decode-image-file <path>` | 图片路径 | 无 | 直接读磁盘 PNG/BMP 解码（无长度上限） |
+| `--decode-image-dir <dir>` | 目录路径 | 无 | 目录内 PNG/BMP 按名排序解码并重组动态流（输出 REASSEMBLED_HEX） |
 | `--help` / `-h` | 标志 | — | 打印帮助信息 |
 
 ### 4.2 重要说明：`--format hex` 的适用范围

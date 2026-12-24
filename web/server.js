@@ -1,5 +1,6 @@
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -30,10 +31,6 @@ function parseLastDataLine(output) {
     .filter((l) => l && !l.startsWith('#'));
   return lines.length ? lines[lines.length - 1] : null;
 }
-
-// Upper bound for base64 image payloads. Windows CreateProcess caps the
-// whole command line at ~32 KB; leave headroom for the argument prefix.
-const MAX_B64 = 30000;
 
 function readBody(req, cb) {
   let body = '';
@@ -140,29 +137,38 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Self-implemented image decode: base64 PNG -> PNG decode -> Otsu ->
-  // finder locate -> resample -> payload.
+  // Self-implemented image decode: write the uploaded base64 image to a
+  // temp file and call the CLI file input (no CLI argument length limit),
+  // then remove the temp file.
   if (req.method === 'POST' && req.url === '/api/decode-image') {
     readBody(req, (body) => {
+      let tmp = null;
       try {
         const { image } = JSON.parse(body);
         const b64 = String(image || '').replace(/^data:image\/\w+;base64,/, '');
         if (!b64) return json(res, 400, { error: 'missing image' });
-        if (b64.length > MAX_B64) {
-          return json(res, 200, {
-            success: false,
-            error: 'image too large for CLI argument transport (' + b64.length +
-              ' chars, max ' + MAX_B64 + '); crop or zoom in on the QR region',
-          });
-        }
-        const out = moonRun(['--decode-image-b64', b64]);
+        const buf = Buffer.from(b64, 'base64');
+        if (!buf.length) return json(res, 400, { error: 'invalid image data' });
+        tmp = path.join(
+          os.tmpdir(),
+          'qrflux_' + process.pid + '_' + Date.now() + '_' +
+            Math.random().toString(36).slice(2) + '.png',
+        );
+        fs.writeFileSync(tmp, buf);
+        const out = moonRun(['--decode-image-file', tmp]);
         const failed = !out || /^Error/.test(out.trim());
         json(res, 200, {
           success: !failed,
           decoded: failed ? '' : parseLastDataLine(out),
           output: out,
         });
-      } catch (e) { json(res, 400, { error: e.message }); }
+      } catch (e) {
+        json(res, 400, { error: e.message });
+      } finally {
+        if (tmp) {
+          try { fs.unlinkSync(tmp); } catch (e) {}
+        }
+      }
     });
     return;
   }

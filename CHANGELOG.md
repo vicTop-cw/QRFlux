@@ -6,11 +6,16 @@
 - PNG 解码补全：调色板 PLTE（1/2/4/8-bit）、16-bit（灰度/RGB/灰度+Alpha/RGBA）、Adam7 隔行解码、chunk CRC-32 校验
 - BMP 解码补全：BI_RGB 1/4/8/16/24/32bpp（16bpp 默认 5-5-5）、BI_BITFIELDS 16/32bpp 掩码、BI_RLE8/BI_RLE4（EOL/EOB/delta/absolute，截断防护）
 - CLI `--decode-image-file <path>`：直接读磁盘 PNG/BMP，绕过 base64 ≈28KB 命令行长度限制
+- CLI `--file <path>`：二进制安全文件输入编码（与 `--text` 互斥）
+- CLI `--decode-image-dir <dir>`：动态多帧目录批量解码（排序 PNG/BMP → 逐帧解码 → reassemble）
+- Web `/api/decode-image`：改为服务端临时文件 + `--decode-image-file`（移除 30KB base64 上限，用后清理）；删除遗留 `web/demo.html`
+- 覆盖率收口：decoder 畸形 bitstream 白盒 + BMP 调色板回退/RLE top-down 点覆盖；src/qr 2128/2147（99.1%），测试数 1460
 - 图片反色极性重试：深底浅码截图可解（正常极性失败后二值化取反重试）
 - 图片鲁棒性测试：非整数缩放/偏移、角落阴影、模糊、紧静区、PNG 颜色类型与过滤器 1-4、坏 CRC/截断变异对照、真实落盘与退化往返
 - `scripts/verify_png_files.py`：zxing-cpp 独立交叉验证仓库真实 PNG（14/14 OK + 变异 fixture 预期失败）
 - 图像入口边界测试：空/锯齿位图、像素越界钳制、单色退化、自适应分块平块回退
 - 覆盖率收口补强：whitebox 测试驱动几何退化分支 + 黑盒错误分支（stream/package/strategy/color_qr/PNG/BMP）；src/qr 行覆盖 2065→2107/2147 (98.1%)，测试数 1426→1445
+- 文档同步：测试数 1460、能力表/已知限制/API.md 补全（CLI 全参数、图像管线、Web API、导出面）
 
 ### Fixed
 - 文档测试数与格式/CLI 限制描述漂移（README/申报书/USAGE/API/FIST-TASK-TREE/camera/plans）
